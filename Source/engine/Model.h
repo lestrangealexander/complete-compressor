@@ -35,9 +35,10 @@ struct SharedParams
     bool linked = true;       // one detector for both channels (STEREO on LINK)
 };
 
-/** Base-rate samples of linear-phase delay every model adds (for its transformers' high-frequency
-    roll-off, done without phase shift); a model that needs less pads up to it. */
-inline constexpr int kModelDelay = 8;
+/** Base-rate samples of linear-phase delay every model adds (its transformers' high-frequency roll-off,
+    done without phase shift, and the extra oversampling around a clipping stage); a model that needs
+    less pads up to it, so every model has the same latency. */
+inline constexpr int kModelDelay = 32;
 
 /** Volts at the hardware's line level: 0 VU = +4 dBu = 1.228 V RMS. */
 inline constexpr float kZeroVuVolts = 1.2276f;
@@ -48,9 +49,10 @@ class Model
 public:
     virtual ~Model() = default;
 
-    /** Allocates; `rate` is the oversampled rate the model runs at, `factor` the oversampling factor.
-        The model must delay its output by exactly kModelDelay * factor samples at that rate. */
-    virtual void prepare (double rate, int factor, int maxBlock) = 0;
+    /** Allocates; `rate` is the oversampled rate the model runs at, `factor` the oversampling factor,
+        `quality` ECO, STD or HQ (0..2). The model must delay its output by exactly kModelDelay * factor
+        samples at that rate. */
+    virtual void prepare (double rate, int factor, int quality, int maxBlock) = 0;
     virtual void reset() = 0;
     /** Controls for the next block, per channel. Called before every process(). Settings that belong to
         the unit as a whole (a voice, a rear trim) are read from channel 1's. */
@@ -78,7 +80,8 @@ inline constexpr const char* kQualityNames[kNumQualities] = { "ECO", "STD", "HQ"
 inline double targetRateFor (ModelId m, int quality) noexcept
 {
     quality = quality < 0 ? 0 : (quality > 2 ? 2 : quality);
-    if (m == ModelId::LA2A) { constexpr double r[3] = { 0.0, 88200.0, 176400.0 }; return r[quality]; }
+    // the LA2A's slow detector needs no more; its clipping amplifier gets its own extra oversampling
+    if (m == ModelId::LA2A) { constexpr double r[3] = { 88200.0, 88200.0, 176400.0 }; return r[quality]; }
     constexpr double r[3] = { 88200.0, 176400.0, 352800.0 };
     return r[quality];
 }

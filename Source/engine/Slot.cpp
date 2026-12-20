@@ -40,7 +40,7 @@ void Slot::prepare (double sessionRate, int maxBlk)
         if (auto* mp = models[m].get())
         {
             const int ri = factorIndexFor ((ModelId) m, quality, rate);
-            mp->prepare (rate * (double) (1 << ri), 1 << ri, maxBlock << ri);
+            mp->prepare (rate * (double) (1 << ri), 1 << ri, quality, maxBlock << ri);
         }
     fadeLen = std::max (1, (int) std::lround (rate * 0.015));
     settleLen = std::max (kLatency + 1, (int) std::lround (rate * 0.02));
@@ -73,7 +73,12 @@ float Slot::gainReductionDb (int ch) const noexcept
 
 float Slot::staticGainDb (int ch) const noexcept
 {
-    if (auto* mp = modelFor (model)) return mp->staticGainDb (ch);
+    // while the slot fades between its model and its own dry signal, so does its gain
+    if (auto* mp = modelFor (model))
+    {
+        const float g = dbToGain (mp->staticGainDb (ch));
+        return gainToDb ((1.0f - wet) + wet * g);
+    }
     return 0.0f;
 }
 
@@ -85,7 +90,7 @@ void Slot::swapNow() noexcept
     {
         // a quality change runs the model at another rate: prepare it again (no allocation beyond the first)
         if (nextFactor != factorIndex || wantQuality != quality)
-            mp->prepare (rate * (double) (1 << nextFactor), 1 << nextFactor, maxBlock << nextFactor);
+            mp->prepare (rate * (double) (1 << nextFactor), 1 << nextFactor, wantQuality, maxBlock << nextFactor);
         mp->setParams (params[(int) next], shared);
         mp->reset();
     }

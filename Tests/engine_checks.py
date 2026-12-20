@@ -12,7 +12,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RENDER = os.path.join(ROOT, 'build_cli', 'cc_render')
 TMP = tempfile.mkdtemp(prefix='cc_checks_')
-LAT = 382
 
 
 def render(x, fs, **kw):
@@ -24,6 +23,14 @@ def render(x, fs, **kw):
     out = subprocess.run(args, capture_output=True, text=True, check=True).stdout
     y, _ = sf.read(dst, dtype='float64')
     return y, out
+
+
+def _latency():
+    _, out = render(np.zeros((64, 2)), 48000, a='off', b='off')
+    return int(out.split('latency ')[1].split()[0])
+
+
+LAT = _latency()
 
 
 def vu_amp(dbvu, cal=-18.0):
@@ -119,7 +126,78 @@ def thd():
     return True
 
 
-CHECKS = {'latency': latency, 'null': null, 'alias': alias, 'thd': thd}
+def clicks():
+    print('clicks: settings switched during a 220 Hz tone; the largest second difference stays under 4x its steady value (UVP bar)')
+    fs = 48000
+    t = np.arange(fs * 4) / fs
+    x = vu_amp(2) * np.sin(2 * np.pi * 220 * t)
+    x2 = np.stack([x, 0.9 * x], 1)
+    ok = True
+    for name, base, change in (('MODE compress -> limit', {}, 'mode=1'), ('VOICE vintage -> reissue', {}, 'voice=1'),
+                               ('PEAK REDUCTION 45 -> 90', {}, 'pr=90'), ('GAIN 40 -> 80', {}, 'gain=80'),
+                               ('slot B OFF -> LA2A', {}, 'b=la2a'), ('slot A LA2A -> OFF', {}, 'a=off'),
+                               ('quality STD -> HQ', {}, 'quality=2'), ('quality STD -> ECO', {}, 'quality=0'),
+                               ('STEREO LINK -> DUAL', {}, 'stereo=1'), ('STEREO LINK -> M/S', {}, 'stereo=2'),
+                               ('BYPASS on', {}, 'bypass=1'), ('MIX 100 -> 0', {}, 'mix=0'), ('AG off', {}, 'ag=0'),
+                               ('DELTA on', {}, 'delta=1'), ('SC HPF off -> 200 Hz', {}, 'schpf=200')):
+        y, _ = render(x2, fs, pr=45, sched=f'2.0:{change}', **base)
+        d2 = np.abs(np.diff(y[:, 0], 2))
+        # against the steadier of before and after (a setting can rightly add harmonics, which raise it)
+        steady = max(d2[int(1.0 * fs):int(1.9 * fs)].max(), d2[int(3.0 * fs):int(3.9 * fs)].max())
+        around = d2[int(1.95 * fs):int(2.6 * fs)].max()
+        ratio = around / max(steady, 1e-12)
+        ok &= check(name, ratio < 4.0, f'{ratio:.2f}x')
+    return ok
+
+
+def programme(fs, seconds, seed):
+    """Music-like test material: chords, a bass line and drum hits, with loud and quiet passages every
+    half second in a 2 s cycle, so the seconds auto gain learns from are like the rest (it holds what it
+    learned; RELEARN is for when the music changes)."""
+    rng = np.random.default_rng(seed)
+    n = int(fs * seconds)
+    t = np.arange(n) / fs
+    y = np.zeros(n)
+    for f in rng.choice([110, 146.8, 164.8, 196, 220, 261.6, 329.6, 392, 440], 5, replace=False):
+        y += 0.08 * np.sin(2 * np.pi * f * t + rng.uniform(0, 6)) * (1 + 0.3 * np.sin(2 * np.pi * rng.uniform(0.1, 0.5) * t))
+    y += 0.15 * np.sin(2 * np.pi * 55 * t) * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 2 * t)))
+    beat = int(fs * 0.25)
+    for k in range(0, n - beat, beat):
+        env = np.exp(-np.arange(beat) / (fs * (0.03 if k // beat % 2 else 0.08)))
+        y[k:k + beat] += (0.4 if k // beat % 2 == 0 else 0.25) * env * rng.normal(0, 1, beat)
+    sec = int(fs * 0.5)
+    gains = 10 ** (np.resize([-4.0, 0.0, -8.0, 3.0], (n + sec - 1) // sec) / 20)
+    y *= np.repeat(gains, sec)[:n]
+    y *= vu_amp(0) / np.sqrt(2) / np.sqrt(np.mean(y ** 2))
+    return np.stack([y, 0.92 * y + 0.08 * np.roll(y, 37)], 1)
+
+
+def autogain():
+    import pyloudnorm
+    print('auto gain: integrated loudness after it settles, against the bypassed signal (bar 0.2 dB)')
+    fs = 48000
+    x = programme(fs, 30, 7)
+    meter = pyloudnorm.Meter(fs)
+    start = int(fs * 10)
+    ref = meter.integrated_loudness(x[start:])
+    ok = True
+    worst = 0.0
+    for mode in (0, 1):
+        for pr in (20, 45, 70, 90):
+            for gain in (20, 40, 70):
+                y, out = render(x, fs, pr=pr, gain=gain, mode=mode, ag=1)
+                d = meter.integrated_loudness(y[start:]) - ref
+                gr = float(out.split('gr_last ')[1].split()[0])
+                locked = ' ag_locked 1' in out
+                worst = max(worst, abs(d))
+                good = abs(d) <= 0.2 and locked
+                if not good:
+                    print(f'    {"LIMIT" if mode else "COMP "} PR {pr} GAIN {gain}: {d:+.2f} dB (GR now {gr:.1f} dB, locked {locked})')
+                ok &= good
+    return check('grid of 24 settings', ok, f'worst {worst:.2f} dB')
+
+
+CHECKS = {'latency': latency, 'null': null, 'alias': alias, 'thd': thd, 'clicks': clicks, 'autogain': autogain}
 
 if __name__ == '__main__':
     names = [a for a in sys.argv[1:] if a in CHECKS] or (list(CHECKS) if 'all' in sys.argv[1:] else ['latency', 'null'])

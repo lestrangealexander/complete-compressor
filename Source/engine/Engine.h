@@ -74,7 +74,19 @@ private:
     AutoGain ag;
     Delay dryDelay[2];
     std::vector<float> dry[2], wet[2], keyBuf[2], agBuf[2], staticGain[2];
-    Ramp mixRamp, outRamp, deltaRamp, bypassRamp, staticRamp[2];
+    Ramp mixRamp, outRamp, deltaRamp, bypassRamp, agRamp;
+    // auto gain's compensation for each slot's gain structure, delayed to meet the audio it belongs to (a
+    // change in slot A reaches the output two slots' latency later, one in slot B)
+    Ramp staticRamp[2][2];          // [slot][channel], dB
+    Delay staticDelay[2][2];
+    // stereo domain (L/R or M/S) and calibration changes: fade the processing out, switch, let the slots
+    // empty, fade back in
+    enum class Gate { Open, Closing, Settling, Opening };
+    Gate gate = Gate::Open;
+    Ramp gateRamp;
+    int settleLeft = 0;
+    bool msActive = false;
+    float calActive = -18.0f;
     uint64_t lastKey = 0;
     bool keyPrimed = false;
     int keyGrace = 0;                 // samples during which a settings change is adopted without relearning

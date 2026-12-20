@@ -67,7 +67,7 @@ def find_pairs(data):
     return sorted(pairs, key=lambda p: (p['switch'], p['pr'], p['id']))
 
 
-def load_excerpts(pairs, per_pair=3, pre=10.0, length=10.0, max_pairs=40, decimate=2):
+def load_excerpts(pairs, per_pair=3, pre=10.0, length=10.0, max_pairs=200, decimate=2):
     """Cuts `per_pair` excerpts from each pair (pre-roll to settle the cell's memory, then the scored part)."""
     seen = {}
     chosen = []
@@ -185,6 +185,8 @@ def main():
     ap.add_argument('--per-pair', type=int, default=3)
     ap.add_argument('--swap-modes', action='store_true', help='switch 0 = LIMIT (default: 0 = COMPRESS)')
     ap.add_argument('--start', default=None, help='JSON from an earlier fit to start from')
+    ap.add_argument('--bound', action='append', default=[], help='name=lo:hi, to narrow a constant (e.g. tauSlow=0.8:30)')
+    ap.add_argument('--set', action='append', default=[], help='name=value, a starting value')
     args = ap.parse_args()
 
     pairs = find_pairs(args.data)
@@ -192,6 +194,12 @@ def main():
     print(f'{len(pairs)} complete pairs on disk; fitting on {len(chosen)} settings, {len(ex)} excerpts:')
     print('  ' + ', '.join(f"{p['cfg']}:{'L' if p['switch'] else 'C'}{p['pr']}" for p in chosen))
     mode_of_switch = {0: 1, 1: 0} if args.swap_modes else {0: 0, 1: 1}
+    for b in args.bound:
+        name, rng = b.split('=')
+        lo_, hi_ = (float(v) for v in rng.split(':'))
+        for i, f in enumerate(FREE):
+            if f[0] == name:
+                FREE[i] = (name, lo_, hi_, f[3])
 
     base = default_tuning(1)
     in_gain = 18.0
@@ -200,6 +208,11 @@ def main():
         for k, v in st['tuning'].items():
             base[NAMES.index(k)] = v
         in_gain = st['in_gain_db']
+    for sv in args.set:
+        name, val = sv.split('=')
+        base[NAMES.index(name)] = float(val)
+    for name, lo_, hi_, lg in FREE:
+        base[NAMES.index(name)] = float(np.clip(base[NAMES.index(name)], lo_ * 1.0001, hi_ * 0.9999))
     v0 = to_vec(base, in_gain)
     t0 = time.time()
     c0 = evaluate(base, in_gain, ex, mode_of_switch)
@@ -230,6 +243,9 @@ def main():
             best[0], best[1] = c, v.copy()
         if calls[0] % 25 == 0:
             print(f'  {calls[0]} evals, best rms {np.sqrt(best[0]):.3f} dB', flush=True)
+            tb, gb = from_vec(best[1], base)
+            json.dump(dict(tuning={n: float(tb[i]) for i, n in enumerate(NAMES)}, in_gain_db=gb, rms_db=float(np.sqrt(best[0])),
+                           partial=True), open(args.out, 'w'), indent=1)
         return r / np.sqrt(len(r))
 
     least_squares(fr, v0, bounds=(lo, hi), diff_step=0.02, x_scale='jac', max_nfev=args.iters, method='trf')

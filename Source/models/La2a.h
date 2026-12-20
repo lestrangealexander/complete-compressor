@@ -44,7 +44,7 @@ struct La2aTuning
 {
     // transformers: low-frequency corner (Hz), flux saturation (cubic, at 1 V-second normalised flux)
     double inHpHz = 7.0, inSat = 0.004;
-    double outHpHz = 9.0, outSat = 0.004, outLpHz = 38000.0, outLpQ = 0.62;
+    double outHpHz = 9.0, outSat = 0.004, outLpHz = 40000.0, outLpQ = 0.707;
     // attenuator (ohms)
     double rSeries = 68000.0, rLimit = 2700.0, rParallel = 95652.0 /* 100k || 2.2M */, rDark = 4.0e6;
     // audio amplifier: maximum gain (GAIN fully up), second-harmonic factor, clip level (volts peak)
@@ -70,7 +70,7 @@ class La2a final : public Model
 public:
     La2a();
 
-    void prepare (double rate, int factor, int maxBlock) override;
+    void prepare (double rate, int factor, int quality, int maxBlock) override;
     void reset() override;
     void setParams (const StereoParams&, const SharedParams&) override;
     void process (float* const* io, const float* const* key, int numCh, int n) noexcept override;
@@ -99,15 +99,20 @@ private:
     {
         OnePole inHp, outHp, hpSc1, hpSc2, hf;
         Fir outLp;
+        // the amplifier's clipping runs 4x faster again (two half-band stages), so a GAIN driven into
+        // clipping stays clean; pad makes the stages' delay a whole number of samples
+        UpStage up1, up2;
+        DownStage dn1, dn2;
+        Delay pad4, padOut;
         double inFlux = 0.0, outFlux = 0.0, light = 0.0;
         AdaaCurve::State amp, drv;
         float scState = 0.0f;
         void reset();
     };
 
-    void rebuildFilters();
+    void rebuildFilters (bool full);
     void updateCell (Cell& c, double light) noexcept;
-    void dividerGains (const Cell& c, bool lim, double& out, double& tap) const noexcept;
+    void dividerGains (const Cell& c, double limitAmount, double& out, double& tap) const noexcept;
     void updateNominal() noexcept;
 
     La2aTuning tunes[2];      // vintage, reissue
@@ -115,11 +120,19 @@ private:
     int voice = 0;
     bool tuningLocked = false;
     double rate = 96000.0;
-    int ctrlEvery = 4, factor = 2;
+    int ctrlEvery = 4, factor = 2, quality = 1;
+    int ampStages = 2;      // the amplifier's own extra oversampling: 0, 1 (2x) or 2 (4x)
 
     // controls (targets and smoothed values)
     double prTarget[2] = {}, gainTarget[2] = {}, hfTarget = 0.5;
-    double prGain[2] = {}, ampGain[2] = {}, smoothK = 0.001;
+    double prGain[2] = {}, smoothK = 0.001;
+    // GAIN moves along a straight line in dB over 20 ms, the same shape as auto gain's compensation, so with
+    // AG on a GAIN move changes the drive but not the level
+    double gainDb[2] = {}, gainDbStep[2] = {}, ampGain[2] = { 1.0, 1.0 };
+    int gainLeft[2] = {}, gainSteps = 1;
+    // COMPRESS / LIMIT: how much of the 2.7k the sidechain sits above (0 compress, 1 limit), moved over
+    // 20 ms so the switch doesn't click
+    double limitAmt[2] = {}, limitTarget[2] = {};
     bool limit[2] = { false, false }, linked = true, extKey = false;
     float scHpfHz = 0.0f, scHpfBuilt = -1.0f;
     double hfBuilt = -1.0;

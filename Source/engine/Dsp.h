@@ -24,6 +24,9 @@ inline float dot (const float* a, const float* b, int n) noexcept
     return s;
 }
 
+/** n rounded up to a multiple of 8: filters pad their taps with zeros so dot() never runs a scalar tail. */
+inline int padTo8 (int n) noexcept { return (n + 7) & ~7; }
+
 inline float dbToGain (float db) noexcept { return std::pow (10.0f, db * 0.05f); }
 inline float gainToDb (float g) noexcept { return 20.0f * std::log10 (std::max (g, 1.0e-12f)); }
 
@@ -136,8 +139,15 @@ public:
     void setTaps (const std::vector<float>& taps)
     {
         h = taps;
-        hist.assign (2 * std::max<size_t> (1, h.size()), 0.0f);
+        h.resize ((size_t) padTo8 ((int) std::max<size_t> (1, h.size())), 0.0f);   // trailing zeros: same filter
+        hist.assign (2 * h.size(), 0.0f);
         pos = 0;
+    }
+    /** New coefficients of the same length, keeping the history (a voice change mid-play). */
+    void updateTaps (const std::vector<float>& taps)
+    {
+        if (padTo8 ((int) std::max<size_t> (1, taps.size())) != (int) h.size()) { setTaps (taps); return; }
+        std::copy (taps.begin(), taps.end(), h.begin());
     }
     void reset() { std::fill (hist.begin(), hist.end(), 0.0f); pos = 0; }
     float process (float x) noexcept
@@ -196,6 +206,8 @@ class Delay
 public:
     void setLength (int samples) { len = std::max (0, samples); buf.assign ((size_t) len + 1, 0.0f); pos = 0; }
     void reset() { std::fill (buf.begin(), buf.end(), 0.0f); pos = 0; }
+    /** Every stored sample set to v (a delayed control value that starts where it is). */
+    void fill (float v) { std::fill (buf.begin(), buf.end(), v); pos = 0; }
     float process (float x) noexcept
     {
         if (len == 0) return x;
@@ -246,13 +258,27 @@ class UpStage
 public:
     void setTaps (const double* taps, int numTaps)
     {
-        ph[0].clear(); ph[1].clear();
-        for (int i = 0; i < numTaps; ++i)
-            ph[i & 1].push_back ((float) (2.0 * taps[i]));
-        len = (int) std::max (ph[0].size(), ph[1].size());
-        ph[1].resize ((size_t) len, 0.0f);
-        ph[0].resize ((size_t) len, 0.0f);
-        hist.assign (2 * (size_t) len, 0.0f);
+        // each phase keeps only the span of its non-zero taps (a half-band's odd phase is its centre tap
+        // alone), padded with zeros to a multiple of 8
+        int lo = 1 << 30, hi = 0;
+        std::vector<float> c[2];
+        for (int q = 0; q < 2; ++q)
+        {
+            for (int i = q; i < numTaps; i += 2) c[q].push_back ((float) (2.0 * taps[i]));
+            int a = 0, b = (int) c[q].size();
+            while (a < b && std::fpclassify (c[q][(size_t) a]) == FP_ZERO) ++a;
+            while (b > a && std::fpclassify (c[q][(size_t) b - 1]) == FP_ZERO) --b;
+            off[q] = a;
+            ph[q].assign (c[q].begin() + a, c[q].begin() + b);
+            if (ph[q].empty()) ph[q].push_back (0.0f);
+            single[q] = ph[q].size() == 1;
+            if (! single[q]) ph[q].resize ((size_t) padTo8 ((int) ph[q].size()), 0.0f);
+            lo = std::min (lo, off[q]);
+            hi = std::max (hi, off[q] + (int) ph[q].size());
+        }
+        (void) lo;
+        cap = std::max (1, hi);
+        hist.assign (2 * (size_t) cap, 0.0f);
         pos = 0;
     }
     void reset() { std::fill (hist.begin(), hist.end(), 0.0f); pos = 0; }
@@ -260,17 +286,18 @@ public:
     /** One input sample in, two output samples out. */
     void process (float x, float* out2) noexcept
     {
-        pos = (pos == 0 ? (size_t) len : pos) - 1;
-        hist[pos] = hist[pos + (size_t) len] = x;
+        pos = (pos == 0 ? (size_t) cap : pos) - 1;
+        hist[pos] = hist[pos + (size_t) cap] = x;
         const float* s = hist.data() + pos;
-        out2[0] = dot (ph[0].data(), s, len);
-        out2[1] = dot (ph[1].data(), s, len);
+        for (int q = 0; q < 2; ++q)
+            out2[q] = single[q] ? ph[q][0] * s[off[q]] : dot (ph[q].data(), s + off[q], (int) ph[q].size());
     }
 
 private:
     std::vector<float> ph[2], hist;
     size_t pos = 0;
-    int len = 0;
+    int off[2] = {}, cap = 1;
+    bool single[2] = { false, false };
 };
 
 /** /2 decimation stage: FIR then keep even samples, polyphase. Each phase keeps only the span of its
@@ -289,6 +316,8 @@ public:
             while (b > a && std::fpclassify (c[(size_t) b - 1]) == FP_ZERO) --b;
             off[q] = a;
             ph[q].assign (c.begin() + a, c.begin() + b);
+            if (ph[q].empty()) ph[q].push_back (0.0f);
+            if (ph[q].size() > 1) ph[q].resize ((size_t) padTo8 ((int) ph[q].size()), 0.0f);
             len[q] = (int) ph[q].size();
             cap[q] = std::max (1, off[q] + len[q]);
             hist[q].assign (2 * (size_t) cap[q], 0.0f);
@@ -301,8 +330,12 @@ public:
     float process (float even, float odd) noexcept
     {
         push (0, even);
-        const float y = dot (ph[0].data(), hist[0].data() + pos[0] + off[0], len[0])
-                      + dot (ph[1].data(), hist[1].data() + pos[1] + off[1], len[1]);
+        auto branch = [this] (int q)
+        {
+            const float* h = hist[q].data() + pos[q] + off[q];
+            return len[q] == 1 ? ph[q][0] * h[0] : dot (ph[q].data(), h, len[q]);
+        };
+        const float y = branch (0) + branch (1);
         push (1, odd);
         return y;
     }

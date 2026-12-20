@@ -34,7 +34,7 @@ int la2a_process (const float* in, float* out, float* gr, int n, double fs, int 
     p[la2a::HfEmphasis] = (float) hf;
     SharedParams sh;
     sh.linked = false;
-    model.prepare (fs * (1 << ri), 1 << ri, block << ri);
+    model.prepare (fs * (1 << ri), 1 << ri, 1, block << ri);
     if (tuning != nullptr)
     {
         La2aTuning t;

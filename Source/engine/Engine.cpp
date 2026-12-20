@@ -33,7 +33,18 @@ void Engine::prepare (double sampleRate, int maxBlk, int numChannels)
         agBuf[c].assign ((size_t) maxBlock, 0.0f);
     }
     for (auto& g : staticGain) g.assign ((size_t) maxBlock, 1.0f);
-    for (auto* r : { &mixRamp, &outRamp, &deltaRamp, &bypassRamp, &staticRamp[0], &staticRamp[1] }) r->prepare (rate, 0.02);
+    for (auto* r : { &mixRamp, &outRamp, &deltaRamp, &bypassRamp, &agRamp, &staticRamp[0][0], &staticRamp[0][1], &staticRamp[1][0],
+                     &staticRamp[1][1] })
+        r->prepare (rate, 0.02);
+    gateRamp.prepare (rate, 0.015);
+    for (int c = 0; c < 2; ++c)
+    {
+        // a slot's model sees its input after the upsampling filters (84.5 samples at 2x, a few more at
+        // higher factors), so its control changes reach the output that much sooner than its latency.
+        // Fixed, so the line never has to be resized while a change is passing through it.
+        staticDelay[0][c].setLength (2 * Slot::kLatency - Slot::kControlLead);
+        staticDelay[1][c].setLength (Slot::kLatency - Slot::kControlLead);
+    }
     meterK = 1.0 - std::exp (-1.0 / (rate * 0.3));
     reset();
 }
@@ -47,21 +58,29 @@ void Engine::reset()
     outRamp.setImmediate (dbToGain (params.outputDb));
     deltaRamp.setImmediate (params.delta ? 1.0f : 0.0f);
     bypassRamp.setImmediate (params.bypass ? 1.0f : 0.0f);
+    agRamp.setImmediate (params.autoGain ? 1.0f : 0.0f);
     for (int c = 0; c < 2; ++c)
     {
-        float st = 0.0f;
-        for (auto& s : slots) st += s.staticGainDb (c);
-        staticRamp[c].setImmediate (-st);
+        for (int s = 0; s < 2; ++s)
+        {
+            const float st = -slots[s].staticGainDb (c);
+            staticRamp[s][c].setImmediate (st);
+            staticDelay[s][c].fill (st);
+        }
         lastStaticDb[c] = 1.0e9f;
         msInCh[c] = msOutCh[c] = 0.0;
     }
+    gate = Gate::Open;
+    gateRamp.setImmediate (1.0f);
+    msActive = params.stereo == StereoMode::MidSide;
+    calActive = params.calibrationDbfs;
     lastOutDb = 1.0e9f;
     msIn = msOut = 0.0;
 }
 
 uint64_t Engine::dynamicsKey (const EngineParams& p) const noexcept
 {
-    // everything that changes how much gain reduction there is (not the makeup controls, OUTPUT or MIX)
+    // everything that changes the loudness beyond what the static compensation covers (not OUTPUT or MIX)
     uint64_t h = 1469598103934665603ull;
     auto mix = [&h] (double v)
     {
@@ -77,8 +96,8 @@ uint64_t Engine::dynamicsKey (const EngineParams& p) const noexcept
         {
             for (const auto& v : p.slotParams[s][(int) m].ch)
             {
-                mix (v[la2a::PeakReduction]); mix (v[la2a::Mode]); mix (v[la2a::Voice]); mix (v[la2a::HfEmphasis]);
-                if (s == 0 && p.slotModel[1] != ModelId::Off) mix (v[la2a::Gain]);   // feeds slot B's detector
+                // GAIN too: it drives the amplifier, which compresses and clips when pushed
+                mix (v[la2a::PeakReduction]); mix (v[la2a::Mode]); mix (v[la2a::Voice]); mix (v[la2a::HfEmphasis]); mix (v[la2a::Gain]);
             }
         }
     }
@@ -103,6 +122,13 @@ void Engine::setParams (const EngineParams& p) noexcept
     outRamp.setTarget (dbToGain (std::clamp (p.outputDb, -24.0f, 24.0f)));
     deltaRamp.setTarget (p.delta ? 1.0f : 0.0f);
     bypassRamp.setTarget (p.bypass ? 1.0f : 0.0f);
+    agRamp.setTarget (p.autoGain ? 1.0f : 0.0f);
+    // a new stereo domain or calibration: fade out, switch, refill, fade in
+    if (gate == Gate::Open && ((p.stereo == StereoMode::MidSide) != msActive || p.calibrationDbfs != calActive))
+    {
+        gate = Gate::Closing;
+        gateRamp.setTarget (0.0f);
+    }
 
     if (restoreRequest.exchange (false))
     {
@@ -149,9 +175,26 @@ void Engine::process (float* const* io, int numCh, int n, const float* const* ke
 
 void Engine::runChunk (float* const* io, int numCh, int n, const float* const* key, int) noexcept
 {
-    const float toVolts = kZeroVuVolts / dbToGain (params.calibrationDbfs), fromVolts = 1.0f / toVolts;
+    // the gate: closing, then (once shut) switch the stereo domain and calibration, empty the slots, open
+    if (gate == Gate::Closing && ! gateRamp.isRamping() && gateRamp.current() <= 0.0f)
+    {
+        msActive = params.stereo == StereoMode::MidSide;
+        calActive = params.calibrationDbfs;
+        for (auto& s : slots) s.reset();
+        gate = Gate::Settling;
+        settleLeft = 2 * Slot::kLatency + 1;
+    }
+    else if (gate == Gate::Settling)
+    {
+        settleLeft -= n;
+        if (settleLeft <= 0) { gate = Gate::Opening; gateRamp.setTarget (1.0f); }
+    }
+    else if (gate == Gate::Opening && ! gateRamp.isRamping())
+        gate = Gate::Open;
+
+    const float toVolts = kZeroVuVolts / dbToGain (calActive), fromVolts = 1.0f / toVolts;
     if (fromVolts != lastFromVolts) { lastFromVolts = fromVolts; lastStaticDb[0] = lastStaticDb[1] = 1.0e9f; }
-    const bool ms = params.stereo == StereoMode::MidSide && numCh == 2;
+    const bool ms = msActive && numCh == 2;
 
     double inAcc = 0.0, inCh[2] = {};
     for (int c = 0; c < numCh; ++c)
@@ -210,19 +253,22 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
     // from what is left, and keeps learning with AG off so it is ready when switched on
     float stDb[2] = { 0.0f, 0.0f };
     for (int c = 0; c < 2; ++c)
-    {
-        for (auto& s : slots) stDb[c] += s.staticGainDb (c);
-        staticRamp[c].setTarget (-stDb[c]);
-    }
+        for (int s = 0; s < 2; ++s)
+        {
+            staticRamp[s][c].setTarget (-slots[s].staticGainDb (c));
+            stDb[c] += slots[s].staticGainDb (c);
+        }
     for (int c = 0; c < numCh; ++c)
         for (int i = 0; i < n; ++i)
         {
-            const float db = staticRamp[c].next();
+            const float db = staticDelay[0][c].process (staticRamp[0][c].next()) + staticDelay[1][c].process (staticRamp[1][c].next());
             if (db != lastStaticDb[c]) { lastStaticDb[c] = db; lastStaticGain[c] = dbToGain (db) * fromVolts; }
             staticGain[c][(size_t) i] = lastStaticGain[c];
             agBuf[c][(size_t) i] = w[c][i] * lastStaticGain[c];
         }
-    if (numCh == 1) { staticRamp[1].setImmediate (staticRamp[0].current()); }
+    if (numCh == 1)
+        for (int s = 0; s < 2; ++s)
+            for (int i = 0; i < n; ++i) { staticRamp[s][1].next(); staticDelay[s][1].process (staticRamp[s][1].current()); }
     const float* dp[2] = { dry[0].data(), dry[numCh > 1 ? 1 : 0].data() };
     const float* ap[2] = { agBuf[0].data(), agBuf[numCh > 1 ? 1 : 0].data() };
     ag.analyse (dp, ap, numCh, n);
@@ -233,10 +279,11 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
     {
         const float res = ag.nextApplied();
         if (res != lastOutDb) { lastOutDb = res; lastOutGain = dbToGain (res); }
-        const float outG = outRamp.next(), mix = mixRamp.next(), dl = deltaRamp.next(), byp = bypassRamp.next();
+        const float a = agRamp.next(), gt = gateRamp.next();
+        const float outG = outRamp.next(), mix = mixRamp.next() * gt, dl = deltaRamp.next(), byp = bypassRamp.next();
         for (int c = 0; c < numCh; ++c)
         {
-            const float g = agOn ? staticGain[c][(size_t) i] * lastOutGain : fromVolts;
+            const float g = fromVolts + a * (staticGain[c][(size_t) i] * lastOutGain - fromVolts);   // AG fades in and out
             const float d = dry[c][(size_t) i];
             const float processed = w[c][i] * g * outG;
             const float mixed = d + mix * (processed - d);

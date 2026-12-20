@@ -33,8 +33,10 @@ public:
     bool isSwitching() const noexcept { return phase != Phase::Run; }
     float gainReductionDb (int ch) const noexcept;
     float staticGainDb (int ch) const noexcept;
-
     static constexpr int kLatency = Oversampler::kLatency + kModelDelay;
+    /** Base-rate samples between the slot's input and the model seeing it at 2x (the first upsampling
+        filter): a control change in the model reaches the slot's output kLatency minus this after it. */
+    static constexpr int kControlLead = 84;
 
 private:
     enum class Phase { Run, FadeOut, Settle, FadeIn };
