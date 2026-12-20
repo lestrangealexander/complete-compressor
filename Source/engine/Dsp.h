@@ -1,0 +1,394 @@
+// Complete Compressor engine — per-sample building blocks (plain C++, no JUCE)
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace cc
+{
+inline constexpr double kPi = 3.14159265358979323846;
+
+//==============================================================================
+/** Dot product with eight partial sums, so the compiler vectorises it without -ffast-math. */
+inline float dot (const float* a, const float* b, int n) noexcept
+{
+    float acc[8] = {};
+    int i = 0;
+    for (; i + 8 <= n; i += 8)
+        for (int k = 0; k < 8; ++k)
+            acc[k] += a[i + k] * b[i + k];
+    float s = ((acc[0] + acc[4]) + (acc[1] + acc[5])) + ((acc[2] + acc[6]) + (acc[3] + acc[7]));
+    for (; i < n; ++i) s += a[i] * b[i];
+    return s;
+}
+
+inline float dbToGain (float db) noexcept { return std::pow (10.0f, db * 0.05f); }
+inline float gainToDb (float g) noexcept { return 20.0f * std::log10 (std::max (g, 1.0e-12f)); }
+
+//==============================================================================
+/** Biquad, transposed direct form II with double state. */
+class Biquad
+{
+public:
+    struct Coeffs { double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0; };
+
+    void set (const Coeffs& c) noexcept { k = c; }
+    void reset() noexcept { z1 = z2 = 0.0; }
+    float process (float xf) noexcept
+    {
+        const double x = xf;
+        const double y = k.b0 * x + z1;
+        z1 = k.b1 * x - k.a1 * y + z2;
+        z2 = k.b2 * x - k.a2 * y;
+        return (float) y;
+    }
+    double processD (double x) noexcept
+    {
+        const double y = k.b0 * x + z1;
+        z1 = k.b1 * x - k.a1 * y + z2;
+        z2 = k.b2 * x - k.a2 * y;
+        return y;
+    }
+
+    // RBJ cookbook designs
+    static Coeffs lowPass (double fc, double fs, double q = 0.7071067811865476) noexcept
+    {
+        const double w0 = 2.0 * kPi * std::min (fc, 0.49 * fs) / fs, cw = std::cos (w0), al = std::sin (w0) / (2.0 * q), a0 = 1.0 + al;
+        return { (1.0 - cw) / 2.0 / a0, (1.0 - cw) / a0, (1.0 - cw) / 2.0 / a0, -2.0 * cw / a0, (1.0 - al) / a0 };
+    }
+    static Coeffs highPass (double fc, double fs, double q = 0.7071067811865476) noexcept
+    {
+        const double w0 = 2.0 * kPi * std::min (fc, 0.49 * fs) / fs, cw = std::cos (w0), al = std::sin (w0) / (2.0 * q), a0 = 1.0 + al;
+        return { (1.0 + cw) / 2.0 / a0, -(1.0 + cw) / a0, (1.0 + cw) / 2.0 / a0, -2.0 * cw / a0, (1.0 - al) / a0 };
+    }
+    /** High shelf (RBJ, shelf slope S = 1). */
+    static Coeffs highShelf (double fc, double fs, double gainDb) noexcept
+    {
+        const double A = std::pow (10.0, gainDb / 40.0), w0 = 2.0 * kPi * std::min (fc, 0.49 * fs) / fs;
+        const double cw = std::cos (w0), al = std::sin (w0) / 2.0 * std::sqrt (2.0), sa = 2.0 * std::sqrt (A) * al;
+        const double a0 = (A + 1.0) - (A - 1.0) * cw + sa;
+        return { A * ((A + 1.0) + (A - 1.0) * cw + sa) / a0, -2.0 * A * ((A - 1.0) + (A + 1.0) * cw) / a0,
+                 A * ((A + 1.0) + (A - 1.0) * cw - sa) / a0, 2.0 * ((A - 1.0) - (A + 1.0) * cw) / a0,
+                 ((A + 1.0) - (A - 1.0) * cw - sa) / a0 };
+    }
+    /** ITU-R BS.1770 K-weighting, stage 1 (high shelf) and stage 2 (high-pass), at any rate. */
+    static Coeffs kShelf (double fs) noexcept
+    {
+        const double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+        const double K = std::tan (kPi * f0 / fs), Vh = std::pow (10.0, G / 20.0), Vb = std::pow (Vh, 0.4996667741545416);
+        const double a0 = 1.0 + K / Q + K * K;
+        return { (Vh + Vb * K / Q + K * K) / a0, 2.0 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0,
+                 2.0 * (K * K - 1.0) / a0, (1.0 - K / Q + K * K) / a0 };
+    }
+    static Coeffs kHighPass (double fs) noexcept
+    {
+        const double f0 = 38.13547087602444, Q = 0.5003270373238773, K = std::tan (kPi * f0 / fs);
+        const double a0 = 1.0 + K / Q + K * K;
+        return { 1.0 / a0 * 1.0, -2.0 / a0 * 1.0, 1.0 / a0 * 1.0, 2.0 * (K * K - 1.0) / a0, (1.0 - K / Q + K * K) / a0 };
+    }
+
+private:
+    Coeffs k;
+    double z1 = 0.0, z2 = 0.0;
+};
+
+/** First-order sections (bilinear). */
+class OnePole
+{
+public:
+    void setLowPass (double fc, double fs) noexcept
+    {
+        const double K = std::tan (kPi * std::min (fc, 0.49 * fs) / fs);
+        b0 = K / (1.0 + K); b1 = b0; a1 = (K - 1.0) / (K + 1.0);
+    }
+    void setHighPass (double fc, double fs) noexcept
+    {
+        const double K = std::tan (kPi * std::min (fc, 0.49 * fs) / fs);
+        b0 = 1.0 / (1.0 + K); b1 = -b0; a1 = (K - 1.0) / (K + 1.0);
+    }
+    /** First-order high shelf: unity at DC, `gainDb` well above fc. */
+    void setHighShelf (double fc, double fs, double gainDb) noexcept
+    {
+        const double G = std::pow (10.0, gainDb / 20.0), K = std::tan (kPi * std::min (fc, 0.49 * fs) / fs);
+        // H(s) = (s*G + wc) / (s + wc), bilinear
+        const double a0 = K + 1.0;
+        b0 = (K + G) / a0; b1 = (K - G) / a0; a1 = (K - 1.0) / a0;
+    }
+    void reset() noexcept { z = 0.0; }
+    float process (float xf) noexcept
+    {
+        const double x = xf, y = b0 * x + z;
+        z = b1 * x - a1 * y;
+        return (float) y;
+    }
+
+private:
+    double b0 = 1.0, b1 = 0.0, a1 = 0.0, z = 0.0;
+};
+
+//==============================================================================
+/** Direct-form FIR with its history kept twice, so the dot product never wraps. */
+class Fir
+{
+public:
+    void setTaps (const std::vector<float>& taps)
+    {
+        h = taps;
+        hist.assign (2 * std::max<size_t> (1, h.size()), 0.0f);
+        pos = 0;
+    }
+    void reset() { std::fill (hist.begin(), hist.end(), 0.0f); pos = 0; }
+    float process (float x) noexcept
+    {
+        const size_t n = h.size();
+        if (n == 0) return x;
+        pos = (pos == 0 ? n : pos) - 1;
+        hist[pos] = hist[pos + n] = x;
+        return dot (h.data(), hist.data() + pos, (int) n);
+    }
+    size_t size() const noexcept { return h.size(); }
+
+private:
+    std::vector<float> h, hist;
+    size_t pos = 0;
+};
+
+/** A linear-phase FIR of 2 * delay + 1 taps whose magnitude follows mag(f) (f in Hz), at rate fs:
+    frequency sampling, then a Kaiser window. Used for the transformers' high-frequency roll-off, so a
+    model's tone matches the hardware without any phase shift against the dry signal. */
+template <typename MagFn>
+std::vector<float> linearPhaseFir (MagFn&& mag, int delay, double fs, double beta = 7.0)
+{
+    const int n = 2 * delay + 1, grid = 4096;
+    std::vector<double> amp ((size_t) grid + 1);
+    for (int k = 0; k <= grid; ++k) amp[(size_t) k] = mag (0.5 * fs * k / grid);
+    auto bessel0 = [] (double x)
+    {
+        double sum = 1.0, term = 1.0;
+        for (int k = 1; k < 30; ++k) { term *= (x / (2.0 * k)) * (x / (2.0 * k)); sum += term; }
+        return sum;
+    };
+    std::vector<float> h ((size_t) n);
+    double dc = 0.0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i - delay;
+        double v = amp[0];
+        for (int k = 1; k < grid; ++k) v += 2.0 * amp[(size_t) k] * std::cos (kPi * k * t / grid);
+        v += amp[(size_t) grid] * std::cos (kPi * t);
+        v /= 2.0 * grid;
+        const double r = delay > 0 ? t / delay : 0.0;
+        v *= bessel0 (beta * std::sqrt (std::max (0.0, 1.0 - r * r))) / bessel0 (beta);
+        h[(size_t) i] = (float) v;
+        dc += v;
+    }
+    // exact unity at DC
+    if (std::abs (dc) > 1.0e-9) for (auto& v : h) v = (float) (v / dc * amp[0]);
+    return h;
+}
+
+//==============================================================================
+/** Integer delay line with fixed capacity. */
+class Delay
+{
+public:
+    void setLength (int samples) { len = std::max (0, samples); buf.assign ((size_t) len + 1, 0.0f); pos = 0; }
+    void reset() { std::fill (buf.begin(), buf.end(), 0.0f); pos = 0; }
+    float process (float x) noexcept
+    {
+        if (len == 0) return x;
+        buf[pos] = x;
+        pos = pos + 1 == buf.size() ? 0 : pos + 1;
+        return buf[pos];
+    }
+    int length() const noexcept { return len; }
+
+private:
+    std::vector<float> buf;
+    size_t pos = 0;
+    int len = 0;
+};
+
+//==============================================================================
+/** Linear ramp towards a target over a fixed time (parameter smoothing, bypass and fades). */
+class Ramp
+{
+public:
+    void prepare (double fs, double seconds) noexcept { steps = std::max (1, (int) std::lround (fs * seconds)); }
+    void setImmediate (float v) noexcept { cur = target = v; left = 0; }
+    void setTarget (float v) noexcept
+    {
+        if (v == target) return;
+        target = v;
+        left = steps;
+        inc = (target - cur) / (float) steps;
+    }
+    float next() noexcept
+    {
+        if (left > 0) { cur += inc; if (--left == 0) cur = target; }
+        return cur;
+    }
+    float current() const noexcept { return cur; }
+    float getTarget() const noexcept { return target; }
+    bool isRamping() const noexcept { return left > 0; }
+
+private:
+    float cur = 0.0f, target = 0.0f, inc = 0.0f;
+    int steps = 1, left = 0;
+};
+
+//==============================================================================
+/** x2 interpolation stage: zero-stuff then 2 * FIR. Polyphase. */
+class UpStage
+{
+public:
+    void setTaps (const double* taps, int numTaps)
+    {
+        ph[0].clear(); ph[1].clear();
+        for (int i = 0; i < numTaps; ++i)
+            ph[i & 1].push_back ((float) (2.0 * taps[i]));
+        len = (int) std::max (ph[0].size(), ph[1].size());
+        ph[1].resize ((size_t) len, 0.0f);
+        ph[0].resize ((size_t) len, 0.0f);
+        hist.assign (2 * (size_t) len, 0.0f);
+        pos = 0;
+    }
+    void reset() { std::fill (hist.begin(), hist.end(), 0.0f); pos = 0; }
+
+    /** One input sample in, two output samples out. */
+    void process (float x, float* out2) noexcept
+    {
+        pos = (pos == 0 ? (size_t) len : pos) - 1;
+        hist[pos] = hist[pos + (size_t) len] = x;
+        const float* s = hist.data() + pos;
+        out2[0] = dot (ph[0].data(), s, len);
+        out2[1] = dot (ph[1].data(), s, len);
+    }
+
+private:
+    std::vector<float> ph[2], hist;
+    size_t pos = 0;
+    int len = 0;
+};
+
+/** /2 decimation stage: FIR then keep even samples, polyphase. Each phase keeps only the span of its
+    non-zero taps (a half-band's odd phase is its centre tap alone). */
+class DownStage
+{
+public:
+    void setTaps (const double* taps, int numTaps)
+    {
+        for (int q = 0; q < 2; ++q)
+        {
+            std::vector<float> c;
+            for (int i = q; i < numTaps; i += 2) c.push_back ((float) taps[i]);
+            int a = 0, b = (int) c.size();
+            while (a < b && std::fpclassify (c[(size_t) a]) == FP_ZERO) ++a;
+            while (b > a && std::fpclassify (c[(size_t) b - 1]) == FP_ZERO) --b;
+            off[q] = a;
+            ph[q].assign (c.begin() + a, c.begin() + b);
+            len[q] = (int) ph[q].size();
+            cap[q] = std::max (1, off[q] + len[q]);
+            hist[q].assign (2 * (size_t) cap[q], 0.0f);
+            pos[q] = 0;
+        }
+    }
+    void reset() { for (int q = 0; q < 2; ++q) { std::fill (hist[q].begin(), hist[q].end(), 0.0f); pos[q] = 0; } }
+
+    /** Two input samples in (the even one first), one output sample out. */
+    float process (float even, float odd) noexcept
+    {
+        push (0, even);
+        const float y = dot (ph[0].data(), hist[0].data() + pos[0] + off[0], len[0])
+                      + dot (ph[1].data(), hist[1].data() + pos[1] + off[1], len[1]);
+        push (1, odd);
+        return y;
+    }
+
+private:
+    void push (int q, float x) noexcept
+    {
+        pos[q] = (pos[q] == 0 ? (size_t) cap[q] : pos[q]) - 1;
+        hist[q][pos[q]] = hist[q][pos[q] + (size_t) cap[q]] = x;
+    }
+    std::vector<float> ph[2], hist[2];
+    size_t pos[2] = {};
+    int off[2] = {}, len[2] = {}, cap[2] = { 1, 1 };
+};
+
+//==============================================================================
+/** A memoryless curve f(x) evaluated with first-order antiderivative anti-aliasing (ADAA1):
+    y = (F(x1) - F(x0)) / (x1 - x0), falling back to f at the midpoint when the step is tiny.
+    f and F come from tables built once (linear interpolation of f, F integrated exactly from the
+    interpolated f), so any curve works, and past the table's ends f continues linearly. */
+class AdaaCurve
+{
+public:
+    template <typename Fn>
+    void build (Fn&& fn, double lo, double hi, int points)
+    {
+        x0 = lo; x1 = hi; n = std::max (16, points);
+        dx = (hi - lo) / (n - 1);
+        f.resize ((size_t) n); F.resize ((size_t) n);
+        for (int i = 0; i < n; ++i) f[(size_t) i] = fn (lo + dx * i);
+        F[0] = 0.0;
+        for (int i = 1; i < n; ++i) F[(size_t) i] = F[(size_t) i - 1] + 0.5 * dx * (f[(size_t) i - 1] + f[(size_t) i]);
+        slopeLo = (f[1] - f[0]) / dx;
+        slopeHi = (f[(size_t) n - 1] - f[(size_t) n - 2]) / dx;
+    }
+
+    double value (double x) const noexcept
+    {
+        if (x <= x0) return f[0] + slopeLo * (x - x0);
+        if (x >= x1) return f[(size_t) n - 1] + slopeHi * (x - x1);
+        const double t = (x - x0) / dx;
+        const int i = std::min (n - 2, (int) t);
+        const double u = t - i;
+        return f[(size_t) i] + u * (f[(size_t) i + 1] - f[(size_t) i]);
+    }
+
+    double integral (double x) const noexcept
+    {
+        if (x <= x0)
+        {
+            const double d = x - x0;
+            return f[0] * d + 0.5 * slopeLo * d * d;
+        }
+        if (x >= x1)
+        {
+            const double d = x - x1;
+            return F[(size_t) n - 1] + f[(size_t) n - 1] * d + 0.5 * slopeHi * d * d;
+        }
+        const double t = (x - x0) / dx;
+        const int i = std::min (n - 2, (int) t);
+        const double u = (t - i) * dx;
+        const double a = f[(size_t) i], s = (f[(size_t) i + 1] - f[(size_t) i]) / dx;
+        return F[(size_t) i] + a * u + 0.5 * s * u * u;
+    }
+
+    /** One ADAA1 step; `state` holds the previous input and F(previous input). */
+    struct State { double x = 0.0, Fx = 0.0; bool primed = false; };
+    float process (float xf, State& s) const noexcept
+    {
+        const double x = xf;
+        const double Fx = integral (x);
+        double y;
+        if (! s.primed) { y = value (x); s.primed = true; }
+        else
+        {
+            const double d = x - s.x;
+            y = std::abs (d) > 1.0e-6 ? (Fx - s.Fx) / d : value (0.5 * (x + s.x));
+        }
+        s.x = x; s.Fx = Fx;
+        return (float) y;
+    }
+
+private:
+    std::vector<double> f, F;
+    double x0 = -1.0, x1 = 1.0, dx = 1.0, slopeLo = 1.0, slopeHi = 1.0;
+    int n = 0;
+};
+
+} // namespace cc

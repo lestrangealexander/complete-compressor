@@ -1,0 +1,8 @@
+build/
+build-*/
+build_cli/
+__pycache__/
+*.pyc
+Tools/sim/vt_core.so
+.DS_Store
+Tools/fit/*.json.tmp

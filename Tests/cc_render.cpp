@@ -1,0 +1,188 @@
+// Complete Compressor — offline renderer and benchmarks (no DAW, no JUCE)
+//
+//   cc_render in.wav out.wav [key=value ...]      process a file
+//   cc_render --cpu [key=value ...]                time 20 s of stereo noise at 48 kHz (or rate=...)
+//
+// keys: a=la2a|off  b=off|la2a  pr gain mode voice hf (slot A's LA2A)  bpr bgain bmode (slot B's)
+//       quality=0|1|2  render=0|1  mix out ag delta bypass stereo=0|1|2  schpf  extkey  cal  block
+//       aghold=<dB>  (start auto gain locked at this residual)   gainsched=<sec>:<key>=<value> (change mid-file)
+#include "../Source/engine/Engine.h"
+#include "../Source/models/La2a.h"
+#include "WavIO.h"
+
+#include <chrono>
+#include <cstdlib>
+#include <iostream>
+#include <map>
+#include <random>
+
+using namespace cc;
+
+namespace
+{
+std::map<std::string, std::string> parseArgs (int from, int argc, char** argv)
+{
+    std::map<std::string, std::string> kv;
+    for (int i = from; i < argc; ++i)
+    {
+        std::string a = argv[i];
+        const auto eq = a.find ('=');
+        if (eq != std::string::npos) kv[a.substr (0, eq)] = a.substr (eq + 1);
+    }
+    return kv;
+}
+
+double num (const std::map<std::string, std::string>& kv, const std::string& k, double def)
+{
+    auto it = kv.find (k);
+    return it == kv.end() ? def : std::atof (it->second.c_str());
+}
+
+ModelId modelOf (const std::string& s)
+{
+    if (s == "la2a") return ModelId::LA2A;
+    if (s == "1176") return ModelId::M1176;
+    if (s == "la3a") return ModelId::LA3A;
+    if (s == "670") return ModelId::M670;
+    if (s == "tg") return ModelId::TG;
+    return ModelId::Off;
+}
+
+EngineParams paramsFrom (const std::map<std::string, std::string>& kv)
+{
+    EngineParams p;
+    p.slotModel[0] = kv.count ("a") ? modelOf (kv.at ("a")) : ModelId::LA2A;
+    p.slotModel[1] = kv.count ("b") ? modelOf (kv.at ("b")) : ModelId::Off;
+    for (int s = 0; s < 2; ++s)
+    {
+        // channel 2 takes "pr2", "gain2", "mode2" (DUAL and M/S); otherwise the same as channel 1
+        auto& sp = p.slotParams[s][(int) ModelId::LA2A];
+        for (int c = 0; c < 2; ++c)
+        {
+            auto& v = sp.ch[c];
+            v = la2a::defaults();
+            const std::string pre = s == 0 ? "" : "b";
+            auto get = [&] (const char* k, double def)
+            {
+                const auto k2 = pre + k + "2";
+                return (float) (c == 1 && kv.count (k2) ? num (kv, k2, def) : num (kv, pre + k, def));
+            };
+            v[la2a::PeakReduction] = get ("pr", 45.0);
+            v[la2a::Gain] = get ("gain", 40.0);
+            v[la2a::Mode] = get ("mode", 0.0);
+            v[la2a::Voice] = (float) num (kv, pre + "voice", 0.0);
+            v[la2a::HfEmphasis] = (float) num (kv, pre + "hf", 50.0);
+        }
+    }
+    p.quality = (int) num (kv, "quality", 1);
+    p.renderQuality = (int) num (kv, "quality", 1);
+    p.nonRealtime = num (kv, "render", 0) > 0.5;
+    p.mixPct = (float) num (kv, "mix", 100.0);
+    p.outputDb = (float) num (kv, "out", 0.0);
+    p.autoGain = num (kv, "ag", 1.0) > 0.5;
+    p.delta = num (kv, "delta", 0.0) > 0.5;
+    p.bypass = num (kv, "bypass", 0.0) > 0.5;
+    p.stereo = (StereoMode) (int) num (kv, "stereo", 0.0);
+    p.scHpfHz = (float) num (kv, "schpf", 0.0);
+    p.extKey = num (kv, "extkey", 0.0) > 0.5;
+    p.calibrationDbfs = (float) num (kv, "cal", -18.0);
+    return p;
+}
+} // namespace
+
+int main (int argc, char** argv)
+{
+    if (argc >= 2 && std::string (argv[1]) == "--cpu")
+    {
+        const auto kv = parseArgs (2, argc, argv);
+        const double fs = num (kv, "rate", 48000.0);
+        const int block = (int) num (kv, "block", 256), seconds = (int) num (kv, "seconds", 20);
+        Engine e;
+        auto p = paramsFrom (kv);
+        e.setParams (p);
+        e.prepare (fs, block, 2);
+        e.setParams (p);
+        std::mt19937 rng (1);
+        std::normal_distribution<float> nd (0.0f, 0.25f);
+        std::vector<float> l ((size_t) block), r ((size_t) block);
+        const int blocks = (int) (fs * seconds / block);
+        // warm up
+        for (int b = 0; b < 50; ++b)
+        {
+            for (int i = 0; i < block; ++i) { l[(size_t) i] = nd (rng); r[(size_t) i] = nd (rng); }
+            float* io[2] = { l.data(), r.data() };
+            e.process (io, 2, block);
+        }
+        double total = 0.0;
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int i = 0; i < block; ++i) { l[(size_t) i] = nd (rng); r[(size_t) i] = nd (rng); }
+            float* io[2] = { l.data(), r.data() };
+            const auto t0 = std::chrono::high_resolution_clock::now();
+            e.process (io, 2, block);
+            total += std::chrono::duration<double> (std::chrono::high_resolution_clock::now() - t0).count();
+        }
+        std::printf ("cpu %.3f %% of one core (%.1f s of stereo at %.0f Hz, block %d, factor %dx)\n",
+                     100.0 * total / seconds, (double) seconds, fs, block, e.activeFactor (0));
+        return 0;
+    }
+    if (argc < 3)
+    {
+        std::cerr << "usage: cc_render in.wav out.wav [key=value ...] | --cpu [key=value ...]\n";
+        return 1;
+    }
+    wav::Audio in;
+    if (! wav::read (argv[1], in)) { std::cerr << "can't read " << argv[1] << "\n"; return 1; }
+    const auto kv = parseArgs (3, argc, argv);
+    const int block = (int) num (kv, "block", 512);
+    const int nCh = std::min (2, (int) in.ch.size());
+    Engine e;
+    auto p = paramsFrom (kv);
+    e.setParams (p);
+    e.prepare (in.rate, block, nCh);
+    if (kv.count ("aghold")) e.restoreAutoGain ((float) num (kv, "aghold", 0.0), true);
+    e.setParams (p);
+
+    // optional change of one setting partway through: sched=<seconds>:<key>=<value>
+    double schedAt = -1.0;
+    std::map<std::string, std::string> sched;
+    if (kv.count ("sched"))
+    {
+        const auto s = kv.at ("sched");
+        const auto colon = s.find (':');
+        schedAt = std::atof (s.substr (0, colon).c_str());
+        const auto rest = s.substr (colon + 1);
+        const auto eq = rest.find ('=');
+        sched = kv;
+        sched[rest.substr (0, eq)] = rest.substr (eq + 1);
+    }
+
+    const size_t n = in.frames(), lat = (size_t) Engine::latencySamples();
+    const bool keepLatency = num (kv, "keeplatency", 0.0) > 0.5;
+    wav::Audio out;
+    out.rate = in.rate;
+    out.ch.assign ((size_t) nCh, std::vector<float> (n + lat, 0.0f));
+    for (int c = 0; c < nCh; ++c) std::copy (in.ch[(size_t) c].begin(), in.ch[(size_t) c].end(), out.ch[(size_t) c].begin());
+    std::vector<float> grTrace;
+    for (size_t off = 0; off < n + lat; off += (size_t) block)
+    {
+        const int len = (int) std::min ((size_t) block, n + lat - off);
+        if (schedAt >= 0.0 && (double) off / in.rate >= schedAt) { e.setParams (paramsFrom (sched)); schedAt = -1.0; }
+        float* io[2] = { out.ch[0].data() + off, out.ch[(size_t) (nCh - 1)].data() + off };
+        e.process (io, nCh, len);
+        grTrace.push_back (e.gainReductionDb (0));
+    }
+    if (! keepLatency)
+        for (auto& c : out.ch) c.erase (c.begin(), c.begin() + (long) lat);
+    else
+        for (auto& c : out.ch) c.resize (n);
+    wav::write (argv[2], out);
+    std::printf ("latency %zu  ag_residual %.3f  ag_locked %d  factor %dx  gr_last %.2f\n", lat, e.autoGainResidual(),
+                 (int) e.autoGainLocked(), e.activeFactor (0), e.gainReductionDb (0));
+    if (kv.count ("grout"))
+    {
+        FILE* f = std::fopen (kv.at ("grout").c_str(), "wb");
+        if (f != nullptr) { std::fwrite (grTrace.data(), 4, grTrace.size(), f); std::fclose (f); }
+    }
+    return 0;
+}

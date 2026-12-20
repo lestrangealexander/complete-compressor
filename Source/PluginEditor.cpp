@@ -1,0 +1,768 @@
+// Complete Compressor — editor
+//
+// Everything sits on a fixed 1000 x 660 faceplate in the approved mockup's coordinates (Tools/gui/gen.py),
+// and the whole faceplate is scaled for the interface size option.
+#include "PluginEditor.h"
+#include "ParamText.h"
+
+using namespace cc::ui;
+
+namespace
+{
+constexpr float kUiScales[] = { 0.75f, 0.9f, 1.0f, 1.25f, 1.5f, 2.0f };
+const char* const kModelDesc[] = { "FET LIMITING AMPLIFIER \xc2\xb7 BLACKFACE LN", "OPTO LEVELING AMPLIFIER \xc2\xb7 TUBE",
+                                   "OPTO LEVELING AMPLIFIER \xc2\xb7 SOLID STATE", "VARIABLE-MU TUBE LIMITER",
+                                   "ZENER LIMITER \xc2\xb7 TG12413" };
+const char* const kQualityHelp[] = { "ECO: lightest; the LA2A without oversampling",
+                                     "STD: alias-free for mixing (the default)",
+                                     "HQ: the most headroom against aliasing" };
+
+// the mockup's geometry
+const juce::Rectangle<float> kPanel { 18.0f, 124.0f, 722.0f, 350.0f };
+constexpr float kHeaderMid = 145.5f;                 // the panel header's centre line
+const juce::Point<float> kVuCentre { 862.0f, 262.0f };
+
+juce::RangedAudioParameter& param (CompleteCompressorProcessor& p, const juce::String& id) { return *p.apvts.getParameter (id); }
+
+void setPlain (juce::RangedAudioParameter& p, float value)
+{
+    value = p.getNormalisableRange().snapToLegalValue (value);
+    p.beginChangeGesture();
+    p.setValueNotifyingHost (p.convertTo0to1 (value));
+    p.endChangeGesture();
+}
+
+juce::String minus() { return juce::String::fromUTF8 ("\xe2\x88\x92"); }
+
+juce::String signedDb (float v, int decimals = 1)
+{
+    if (std::abs (v) < 0.05f) return juce::String (0.0f, decimals);
+    return (v > 0.0f ? "+" : minus()) + juce::String (std::abs (v), decimals);
+}
+
+juce::String modelName (cc::ModelId m) { return m == cc::ModelId::Off ? juce::String ("OFF") : juce::String (cc::kModelNames[(int) m]); }
+} // namespace
+
+//==============================================================================
+/** The white ADVANCED panel over the meter. */
+class AdvPanel final : public juce::Component
+{
+public:
+    AdvPanel()
+    {
+        addAndMakeVisible (reset);
+        reset.setTooltip ("Reset this panel (calibration, render quality and the model's extras)");
+        for (auto* c : { &cal, &hf })
+            addAndMakeVisible (c);
+        for (auto* c : { &render, &agValue, &relearn, &vintage, &reissue })
+            addAndMakeVisible (c);
+        agValue.setInterceptsMouseClicks (false, false);   // a display, not a button
+        relearn.setDark (true);
+        cal.setTooltip ("The digital level of 0 VU (the hardware's +4 dBu). Drag, or double-click to type");
+        render.setTooltip ("Quality used when the host renders or bounces offline");
+        agValue.setTooltip ("Auto gain: what it adds now, and whether it has finished learning and holds");
+        relearn.setTooltip ("Learn the auto gain again from the next few seconds of audio");
+        hf.setTooltip ("The LA2A's rear R37 trim: high-frequency emphasis in the sidechain. Drag, or double-click to type");
+        vintage.setTooltip ("The 1960s Teletronix voice");
+        reissue.setTooltip ("The modern UA reissue voice: a little cleaner and brighter");
+    }
+
+    void setModelRows (bool la2a)
+    {
+        showLa2a = la2a;
+        for (auto* c : std::initializer_list<juce::Component*> { &hf, &vintage, &reissue }) c->setVisible (la2a);
+        layout();
+        repaint();
+    }
+
+    void setVoice (int v)
+    {
+        vintage.setDark (v == 0);
+        reissue.setDark (v == 1);
+    }
+
+    void setAgText (const juce::String& s)
+    {
+        if (agValue.getButtonText() != s) { agValue.setButtonText (s); layout(); }
+    }
+
+    void layout()
+    {
+        constexpr float right = 216.0f;
+        auto place = [] (juce::Component& c, float x1, float w, float rowTop)
+        {
+            c.setBounds (juce::Rectangle<float> (x1 - w, rowTop + 9.0f, w, 22.0f).toNearestInt());
+        };
+        place (cal, right, cal.idealWidth(), 42.0f);
+        place (render, right, render.idealWidth(), 82.0f);
+        place (relearn, right, relearn.idealWidth(), 122.0f);
+        place (agValue, right - relearn.idealWidth() - 6.0f, agValue.idealWidth(), 122.0f);
+        const float rw = reissue.idealWidth() - 2.0f, vw = vintage.idealWidth() - 2.0f;
+        place (reissue, right, rw, 162.0f);
+        place (vintage, right - rw - 4.0f, vw, 162.0f);
+        place (hf, right, hf.idealWidth(), 202.0f);
+        reset.setBounds (192, 8, 28, 28);
+    }
+
+    void resized() override { layout(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat();
+        g.setColour (col::white);
+        g.fillRoundedRectangle (b, 14.0f);
+        drawText (g, "ADVANCED", 16.0f, 13.0f + 12.5f * 0.95f, font (Weight::Bold, 12.5f, 2.2f), col::ink, Anchor::Start);
+        const char* labels[] = { "CALIBRATION", "RENDER", "AG", showLa2a ? "VOICE" : "MODEL", showLa2a ? "HF EMPHASIS" : "" };
+        for (int i = 0; i < 5; ++i)
+        {
+            const float top = 42.0f + 40.0f * (float) i;
+            if (i == 4 && ! showLa2a) break;
+            g.setColour (col::yellowLn);
+            g.fillRect (14.0f, top, 202.0f, 1.5f);
+            drawText (g, labels[i], 14.0f, top + 20.0f + 10.5f * 0.36f, font (Weight::Bold, 10.5f, 1.5f), col::ink, Anchor::Start);
+        }
+        if (! showLa2a)
+            drawText (g, "No extra settings", 216.0f, 162.0f + 20.0f + 10.5f * 0.36f, font (Weight::SemiBold, 10.5f, 0.0f),
+                      col::ink.withAlpha (0.75f), Anchor::End);
+    }
+
+    ResetButton reset;
+    ChipSlider cal, hf;
+    Chip render { "HQ" }, agValue { "LEARNING" }, relearn { "RELEARN" };
+    Chip vintage { "VINTAGE", 10.0f, 0.9f }, reissue { "REISSUE", 10.0f, 0.9f };
+
+private:
+    bool showLa2a = true;
+};
+
+//==============================================================================
+class CompleteCompressorEditor::Faceplate final : public juce::Component, private juce::AsyncUpdater
+{
+public:
+    Faceplate (CompleteCompressorProcessor& p, CompleteCompressorEditor& e) : proc (p), editor (e)
+    {
+        logo = pegasus (col::white);
+
+        // ---- top strip
+        for (auto* b : { &bypass, &delta })
+        {
+            b->setClickingTogglesState (true);
+            addAndMakeVisible (b);
+        }
+        bypass.setBounds (18, 9, 84, 24);
+        delta.setBounds (110, 9, 74, 24);
+        bypass.setTooltip ("Bypass (ramped, latency kept)");
+        delta.setTooltip ("Delta: hear only what the processing changes");
+        buttonAtts.add (new juce::AudioProcessorValueTreeState::ButtonAttachment (proc.apvts, ParamIDs::bypass, bypass));
+        buttonAtts.add (new juce::AudioProcessorValueTreeState::ButtonAttachment (proc.apvts, ParamIDs::delta, delta));
+
+        addAndMakeVisible (quality);
+        quality.setBounds (680, 9, 56, 24);
+        quality.setTooltip ("Quality while playing: ECO, STD or HQ (oversampling for each model)");
+        quality.onClick = [this] { editor.showQualityMenu(); };
+        watch (ParamIDs::quality, [this] (float v)
+        {
+            quality.setLabel (cc::kQualityNames[juce::jlimit (0, 2, juce::roundToInt (v))]);
+        });
+
+        addAndMakeVisible (menuZone);
+        addAndMakeVisible (saveZone);
+        menuZone.setBounds (752, 9, 148, 24);
+        saveZone.setBounds (900, 9, 82, 24);
+        menuZone.onClick = [this] { editor.showPresetMenu(); };
+        saveZone.onClick = [this] { editor.chooseAndSavePreset(); };
+
+        // ---- slot, model and meter selectors
+        addAndMakeVisible (slotBox);
+        slotBox.setBounds (18, 58, 214, 52);
+        slotBox.setSubLabels ({ "SLOT A", "SLOT B" });
+        slotBox.onPick = [this] (int i) { proc.uiSlot.store (i); refreshAll(); };
+
+        addAndMakeVisible (modelBox);
+        modelBox.setBounds (248, 58, 492, 52);
+        for (int m = 0; m < cc::kNumModels; ++m)
+            if (! cc::modelAvailable ((cc::ModelId) m))
+                modelBox.setCellEnabled (m, false, juce::String (cc::kModelNames[m]) + ": comes in a later build");
+        modelBox.onPick = [this] (int i)
+        {
+            if (proc.uiSlot.load() == 0) { if (i < cc::kNumModels) setPlain (param (proc, ParamIDs::modelA), (float) i); }
+            else setPlain (param (proc, ParamIDs::modelB), i == cc::kNumModels ? 0.0f : (float) (i + 1));
+        };
+
+        addAndMakeVisible (meterBox);
+        meterBox.setBounds (772, 62, 180, 44);
+        meterBox.onPick = [this] (int i) { proc.uiMeter.store (i); meterBox.setSelected (i); };
+        meterBox.setSelected (proc.uiMeter.load());
+
+        // ---- the panel header's channel picker (DUAL, M/S)
+        for (int c = 0; c < 2; ++c)
+        {
+            auto& pill = chanPill[c];
+            addAndMakeVisible (pill);
+            pill.setBounds (c == 0 ? 597 : 665, 134, 62, 24);
+            pill.onClick = [this, c] { proc.uiChannel.store (c); refreshAll(); };
+        }
+
+        // ---- the LA2A
+        for (auto* k : { &prKnob, &gainKnob })
+            addAndMakeVisible (k);
+        prKnob.placeAt (150.0f, 302.0f);
+        gainKnob.placeAt (590.0f, 302.0f);
+        addAndMakeVisible (modeBox);
+        modeBox.setBounds (302, 218, 136, 150);
+        modeBox.onPick = [this] (int i) { if (modeParam != nullptr) setPlain (*modeParam, (float) i); };
+        prKnob.slider.onDoubleClick = [this] { if (prParam != nullptr) openEntry (*prParam, prKnob.getKnobCentre(), 90); };
+        gainKnob.slider.onDoubleClick = [this] { if (gainParam != nullptr) openEntry (*gainParam, gainKnob.getKnobCentre(), 90); };
+
+        // ---- meter and the advanced panel
+        addAndMakeVisible (vu);
+        vu.setBounds (juce::Rectangle<float> (2.0f * CompVu::kRadius, 2.0f * CompVu::kRadius).withCentre (kVuCentre).toNearestInt());
+        addAndMakeVisible (advButton);
+        advButton.setBounds (930, 386, 46, 46);
+        advButton.setTooltip ("Advanced settings");
+        advButton.onClick = [this] { adv.setVisible (advButton.getToggleState()); };
+        addChildComponent (adv);
+        adv.setBounds (752, 116, 230, 270);
+        shadow.setOwner (&adv);
+        sliderAtts.add (new juce::SliderParameterAttachment (param (proc, ParamIDs::calibration), adv.cal));
+        adv.cal.format = [] (double v) { return "0 VU = " + minus() + juce::String (std::abs (v), std::abs (v - std::round (v)) < 0.01 ? 0 : 1) + " dBFS"; };
+        adv.cal.onDoubleClick = [this] { openEntry (param (proc, ParamIDs::calibration), adv.getBounds().toFloat().getCentre().withY (183.0f), 110); };
+        adv.cal.onValueChange = [this] { adv.layout(); adv.cal.repaint(); };
+        adv.render.onClick = [this] { showRenderMenu(); };
+        watch (ParamIDs::renderQuality, [this] (float v)
+        {
+            adv.render.setButtonText (cc::kQualityNames[juce::jlimit (0, 2, juce::roundToInt (v))]);
+            adv.layout();
+        });
+        adv.relearn.onClick = [this] { proc.getEngine().relearnAutoGain(); };
+        adv.vintage.onClick = [this] { if (voiceParam != nullptr) setPlain (*voiceParam, 0.0f); };
+        adv.reissue.onClick = [this] { if (voiceParam != nullptr) setPlain (*voiceParam, 1.0f); };
+        adv.hf.format = [] (double v) { return juce::String::fromUTF8 ("R37 \xc2\xb7 ") + juce::String (juce::roundToInt (v)) + " %"; };
+        adv.hf.onDoubleClick = [this] { if (hfParam != nullptr) openEntry (*hfParam, adv.getBounds().toFloat().getCentre().withY (339.0f), 90); };
+        adv.hf.onValueChange = [this] { adv.layout(); adv.hf.repaint(); };
+        adv.reset.onClick = [this] { resetAdvanced(); };
+
+        // ---- shared controls along the bottom
+        addAndMakeVisible (scHpf);
+        scHpf.placeAt (418.0f, 548.0f);
+        attachKnob (scHpf, ParamIDs::scHpf, 90);
+        scHpf.slider.setTooltip ("High-pass filter on the detector, so low end doesn't drive the compression");
+
+        addAndMakeVisible (stereoBox);
+        stereoBox.setBounds (482, 510, 173, 42);
+        stereoBox.onPick = [this] (int i)
+        {
+            auto& sp = param (proc, ParamIDs::stereo);
+            const int was = juce::roundToInt (sp.convertFrom0to1 (sp.getValue()));
+            if (was == (int) cc::StereoMode::Link && i != (int) cc::StereoMode::Link) proc.copyChannelOneToTwo();
+            setPlain (sp, (float) i);
+        };
+        watch (ParamIDs::stereo, [this] (float v)
+        {
+            stereoBox.setSelected (juce::jlimit (0, 2, juce::roundToInt (v)));
+            triggerAsyncUpdate();
+        });
+
+        addAndMakeVisible (extKey);
+        extKey.setBounds (482, 566, 173, 36);
+        extKey.setClickingTogglesState (true);
+        buttonAtts.add (new juce::AudioProcessorValueTreeState::ButtonAttachment (proc.apvts, ParamIDs::extKey, extKey));
+
+        addAndMakeVisible (mix);
+        mix.placeAt (722.0f, 548.0f);
+        attachKnob (mix, ParamIDs::mix, 90);
+
+        addAndMakeVisible (ag);
+        ag.setBounds (791, 520, 56, 56);
+        ag.setTooltip ("Auto gain: learns the level change over a few seconds, then holds it");
+        buttonAtts.add (new juce::AudioProcessorValueTreeState::ButtonAttachment (proc.apvts, ParamIDs::autoGain, ag));
+        watch (ParamIDs::autoGain, [this] (float v) { refreshMakeup (v > 0.5f); });
+
+        addAndMakeVisible (output);
+        output.placeAt (916.0f, 548.0f);
+        attachKnob (output, ParamIDs::output, 90);
+
+        // a parameter's listeners hear of a change before its stored value moves, so the panel is rebuilt
+        // from the stored values a moment later
+        watch (ParamIDs::modelA, [this] (float) { triggerAsyncUpdate(); });
+        watch (ParamIDs::modelB, [this] (float) { triggerAsyncUpdate(); });
+
+        addChildComponent (entry);
+        addMouseListener (&clickAway, true);   // a click anywhere else applies an open type-in box
+
+        for (auto* a : watchers) a->sendInitialUpdate();
+        refreshAll();
+    }
+
+    ~Faceplate() override
+    {
+        cancelPendingUpdate();
+        removeMouseListener (&clickAway);
+    }
+
+    void handleAsyncUpdate() override { refreshAll(); }
+
+    //==============================================================================
+    /** The model in the slot shown, its channel, and everything that depends on them. */
+    void refreshAll()
+    {
+        const int slot = proc.uiSlot.load();
+        const auto ep = proc.readParams();
+        const auto shown = shownModel();
+        const bool linked = ep.stereo == cc::StereoMode::Link;
+        const int ch = linked ? 0 : proc.uiChannel.load();
+
+        slotBox.setSelected (slot);
+        slotBox.setLabel (0, modelName (rawModel (0)));
+        slotBox.setLabel (1, modelName (rawModel (1)));
+        modelBox.setCellVisible (cc::kNumModels, slot == 1);
+        modelBox.setSelected (shown == cc::ModelId::Off ? cc::kNumModels : (int) shown);
+        stereoBox.setLabel (2, shown == cc::ModelId::M670 ? "LAT/V" : "M/S");
+
+        const bool ms = ep.stereo == cc::StereoMode::MidSide;
+        const bool showChannels = ! linked && shown != cc::ModelId::Off;
+        for (int c = 0; c < 2; ++c)
+        {
+            chanPill[c].setVisible (showChannels);
+            chanPill[c].setToggleState (c == ch, juce::dontSendNotification);
+            chanPill[c].setButtonText (ms ? (shown == cc::ModelId::M670 ? (c == 0 ? "LAT" : "VERT") : (c == 0 ? "MID" : "SIDE"))
+                                          : (c == 0 ? "CH 1" : "CH 2"));
+        }
+
+        // the LA2A's controls follow the slot and channel shown
+        const bool la2a = shown == cc::ModelId::LA2A;
+        for (auto* c : std::initializer_list<juce::Component*> { &prKnob, &gainKnob, &modeBox })
+            c->setVisible (la2a);
+        const auto id = [slot, ch] (const char* control, bool perChannel)
+        { return ParamIDs::slotParam (slot, "la2a", control, perChannel ? ch : 0); };
+        prParam = &param (proc, id ("pr", true));
+        gainParam = &param (proc, id ("gain", true));
+        modeParam = &param (proc, id ("mode", true));
+        voiceParam = &param (proc, id ("voice", false));
+        hfParam = &param (proc, id ("hf", false));
+        // the old attachments go first, or they would write the new parameter's value into the old one
+        prAtt.reset(); gainAtt.reset(); hfAtt.reset(); modeAtt.reset(); voiceAtt.reset();
+        prAtt = std::make_unique<juce::SliderParameterAttachment> (*prParam, prKnob.slider);
+        gainAtt = std::make_unique<juce::SliderParameterAttachment> (*gainParam, gainKnob.slider);
+        hfAtt = std::make_unique<juce::SliderParameterAttachment> (*hfParam, adv.hf);
+        modeAtt = std::make_unique<juce::ParameterAttachment> (*modeParam, [this] (float v) { modeBox.setSelected (juce::roundToInt (v)); });
+        voiceAtt = std::make_unique<juce::ParameterAttachment> (*voiceParam, [this] (float v)
+        {
+            adv.setVoice (juce::roundToInt (v));
+            repaint (kPanel.toNearestInt());
+        });
+        modeAtt->sendInitialUpdate();
+        voiceAtt->sendInitialUpdate();
+        adv.setModelRows (la2a);
+        refreshMakeup();
+        repaint();
+    }
+
+    /** GAIN turns yellow while auto gain cancels its level (it then sets how hard the amplifier is driven). */
+    void refreshMakeup() { refreshMakeup (proc.apvts.getRawParameterValue (ParamIDs::autoGain)->load() > 0.5f); }
+    void refreshMakeup (bool agOn)
+    {
+        gainKnob.setValueColour (agOn ? col::yellow : col::white);
+        gainKnob.slider.setTooltip (agOn ? "AG is on: it holds the level, so GAIN sets how hard the tube amplifier is driven"
+                                         : "Makeup gain");
+    }
+
+    cc::ModelId rawModel (int slot) const
+    {
+        if (slot == 0) return (cc::ModelId) juce::jlimit (0, 4, juce::roundToInt (proc.apvts.getRawParameterValue (ParamIDs::modelA)->load()));
+        const int b = juce::jlimit (0, 5, juce::roundToInt (proc.apvts.getRawParameterValue (ParamIDs::modelB)->load()));
+        return b == 0 ? cc::ModelId::Off : (cc::ModelId) (b - 1);
+    }
+
+    cc::ModelId shownModel() const { return rawModel (proc.uiSlot.load()); }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (col::salmon);
+        g.setColour (col::yellow);
+        g.fillRect (0, 0, kWidth, 42);
+        drawText (g, "OS", 662.0f, 26.0f, font (Weight::SemiBold, 13.0f, 1.6f), col::ink);
+        g.setColour (col::white);
+        g.fillRoundedRectangle (752.0f, 9.0f, 230.0f, 24.0f, 12.0f);
+        juce::Path divider;
+        divider.startNewSubPath (900.0f, 14.0f);
+        divider.lineTo (900.0f, 28.0f);
+        g.setColour (col::ink.withAlpha (0.3f));
+        strokeRound (g, divider, 1.5f);
+
+        // the model panel: frame, header rule, name, description, link state
+        g.setColour (col::white);
+        g.drawRoundedRectangle (kPanel.reduced (1.5f), 12.5f, 3.0f);
+        g.fillRect (kPanel.getX() + 1.5f, 164.0f, kPanel.getWidth() - 3.0f, 3.0f);
+        const int slot = proc.uiSlot.load();
+        const auto m = shownModel();
+        const auto ep = proc.readParams();
+        const auto nameFont = font (Weight::Bold, 21.0f, 2.2f);
+        const juce::String name = (slot == 1 && m == cc::ModelId::Off) ? juce::String ("SLOT B") : modelName (m);
+        drawText (g, name, 37.0f, kHeaderMid + 21.0f * 0.36f, nameFont, col::white, Anchor::Start);
+        const float descX = 37.0f + textWidth (nameFont, name) + 2.2f + 14.0f;
+        const juce::String desc = m == cc::ModelId::Off ? juce::String ("NOTHING CHAINED AFTER SLOT A") : juce::String::fromUTF8 (kModelDesc[(int) m]);
+        drawText (g, desc, descX, kHeaderMid + 11.5f * 0.36f, font (Weight::SemiBold, 11.5f, 1.6f), col::white, Anchor::Start);
+        if (ep.stereo == cc::StereoMode::Link && m != cc::ModelId::Off)
+            drawText (g, "STEREO LINKED", 727.0f, kHeaderMid + 11.5f * 0.36f, font (Weight::Bold, 11.5f, 1.8f), col::white, Anchor::End);
+
+        const float cx = kPanel.getCentreX();
+        if (m == cc::ModelId::Off)
+        {
+            drawText (g, "SLOT B IS EMPTY", cx, 292.0f, font (Weight::Bold, 18.0f, 3.0f), col::white);
+            drawText (g, "Pick a model to run after slot A", cx, 320.0f, font (Weight::Medium, 14.0f, 0.4f), col::white);
+        }
+        else if (! cc::modelAvailable (m))
+        {
+            drawText (g, modelName (m) + " COMES IN A LATER BUILD", cx, 292.0f, font (Weight::Bold, 18.0f, 3.0f), col::white);
+            drawText (g, "Until then this slot passes the signal through untouched", cx, 320.0f, font (Weight::Medium, 14.0f, 0.4f), col::white);
+        }
+        else if (m == cc::ModelId::LA2A)
+        {
+            const int voice = voiceParam != nullptr ? juce::roundToInt (voiceParam->convertFrom0to1 (voiceParam->getValue())) : 0;
+            drawText (g, juce::String::fromUTF8 ("VOICE \xc2\xb7 ") + (voice == 0 ? "VINTAGE" : "REISSUE"), 370.0f, 395.0f,
+                      font (Weight::Bold, 11.0f, 1.6f), col::ink.withAlpha (0.75f));
+        }
+
+        // readout under the meter
+        drawText (g, readout, 852.0f, 407.0f, font (Weight::Bold, 15.0f, 1.2f), col::white);
+
+        // badge and wordmark
+        g.setColour (col::salmon);
+        g.fillRoundedRectangle (23.5f, 501.5f, 117.0f, 117.0f, 11.0f);
+        g.setColour (col::white);
+        g.drawRoundedRectangle (23.5f, 501.5f, 117.0f, 117.0f, 11.0f, 3.0f);
+        if (logo != nullptr)
+            logo->drawWithin (g, { 36.0f, 512.0f, 92.0f, 94.0f }, juce::RectanglePlacement::centred, 1.0f);
+        drawText (g, "Sound Aquarium Recording", 158.0f, 532.0f, font (Weight::Medium, 11.0f, 0.0f), col::white, Anchor::Start);
+        drawText (g, "COMPLETE", 158.0f, 556.0f, font (Weight::Bold, 17.0f, 3.2f), col::white, Anchor::Start);
+        drawText (g, "Compressor", 154.0f, 600.0f, scriptFont (42.0f), col::white, Anchor::Start);
+        drawText (g, "STEREO", 568.5f, 503.0f, font (Weight::Bold, 11.0f, 2.2f), col::white);
+    }
+
+    void attachKnob (FaceKnob& k, const char* id, int entryWidth)
+    {
+        auto& p = param (proc, id);
+        sliderAtts.add (new juce::SliderParameterAttachment (p, k.slider));
+        k.slider.onDoubleClick = [this, &k, &p, entryWidth] { openEntry (p, k.getKnobCentre(), entryWidth); };
+    }
+
+    void watch (const char* id, std::function<void (float)> fn)
+    {
+        watchers.add (new juce::ParameterAttachment (param (proc, id), std::move (fn)));
+    }
+
+    /** Type-in box centred on `at` (faceplate coordinates); the typed value is clamped to the parameter. */
+    void openEntry (juce::RangedAudioParameter& p, juce::Point<float> at, int width)
+    {
+        constexpr int h = 30;
+        auto area = juce::Rectangle<int> (width, h).withCentre (at.roundToInt());
+        area = area.constrainedWithin ({ 4, 4, kWidth - 8, kHeight - 8 });
+        entry.open (area, p.getCurrentValueAsText(), [&p] (const juce::String& text)
+        {
+            const float v = p.convertFrom0to1 (p.getValueForText (text));
+            setPlain (p, v);
+        });
+    }
+
+    void showRenderMenu()
+    {
+        juce::PopupMenu m;
+        m.addSectionHeader ("QUALITY WHEN RENDERING");
+        auto& rp = param (proc, ParamIDs::renderQuality);
+        const int current = juce::roundToInt (rp.convertFrom0to1 (rp.getValue()));
+        for (int i = 0; i < cc::kNumQualities; ++i)
+            m.addItem (i + 1, cc::kQualityNames[i], true, i == current);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&adv.render), [this] (int r)
+        {
+            if (r > 0) setPlain (param (proc, ParamIDs::renderQuality), (float) (r - 1));
+        });
+    }
+
+    void resetAdvanced()
+    {
+        setPlain (param (proc, ParamIDs::calibration), -18.0f);
+        setPlain (param (proc, ParamIDs::renderQuality), 2.0f);
+        if (voiceParam != nullptr) setPlain (*voiceParam, 0.0f);
+        if (hfParam != nullptr) setPlain (*hfParam, 50.0f);
+    }
+
+    void setReadout (const juce::String& s)
+    {
+        if (s != readout)
+        {
+            readout = s;
+            repaint (juce::Rectangle<int> (770, 390, 170, 24));
+        }
+    }
+
+    CompleteCompressorProcessor& proc;
+    CompleteCompressorEditor& editor;
+    std::unique_ptr<juce::Drawable> logo;
+
+    PillButton bypass { "BYPASS" }, delta { "DELTA" }, quality { "STD", 12.0f, 0.8f, Weight::Bold };
+    ZoneButton menuZone { "MENU", true, true }, saveZone { "SAVE", false, false };
+    Segments slotBox { { "LA2A", "OFF" }, { false, {}, 0.0f, 17.0f, 1.5f } };
+    Segments modelBox { { "1176", "LA2A", "LA3A", "670", "TG", "OFF" }, { false, "MODEL", 78.0f, 17.0f, 1.5f, 12.0f, 2.0f } };
+    Segments meterBox { { "GR", "IN", "OUT" }, { false, {}, 0.0f, 14.0f, 1.8f } };
+    OutlinePill chanPill[2] { { "CH 1", 11.5f, 1.4f, 2.0f }, { "CH 2", 11.5f, 1.4f, 2.0f } };
+
+    FaceKnob prKnob { "PEAK REDUCTION", FaceKnob::Size::Big, false, { { 0.0f, "0" }, { 0.2f, "20" }, { 0.4f, "40" }, { 0.6f, "60" }, { 0.8f, "80" }, { 1.0f, "100" } } };
+    FaceKnob gainKnob { "GAIN", FaceKnob::Size::Big, false, { { 0.0f, "0" }, { 0.2f, "20" }, { 0.4f, "40" }, { 0.6f, "60" }, { 0.8f, "80" }, { 1.0f, "100" } } };
+    Segments modeBox { { "COMPRESS", "LIMIT" }, { true, "MODE", 32.0f, 15.0f, 2.0f, 12.5f, 2.2f } };
+
+    CompVu vu;
+    RoundButton advButton { "ADV", true, 12.0f, 1.0f };
+    AdvPanel adv;
+    juce::DropShadower shadow { juce::DropShadow (col::ink.withAlpha (0.18f), 18, { 0, 6 }) };
+
+    FaceKnob scHpf { "SC HPF", FaceKnob::Size::Small, false, { { 0.0f, "OFF" }, { 0.5f, "100" }, { 1.0f, "500" } } };
+    Segments stereoBox { { "LINK", "DUAL", "M/S" }, { false, {}, 0.0f, 13.0f, 1.4f } };
+    OutlinePill extKey { "EXT KEY", 13.0f, 2.2f, 3.0f };
+    FaceKnob mix { "MIX", FaceKnob::Size::Mid, false, { { 0.0f, "0" }, { 0.5f, "50" }, { 1.0f, "100" } } };
+    RoundButton ag { "AG", true };
+    FaceKnob output { "OUTPUT", FaceKnob::Size::Mid, true, { { 0.0f, minus() + "12" }, { 0.5f, "0" }, { 1.0f, "+12" } } };
+    ValueEntry entry;
+    juce::String readout;
+
+    juce::RangedAudioParameter* prParam = nullptr;
+    juce::RangedAudioParameter* gainParam = nullptr;
+    juce::RangedAudioParameter* modeParam = nullptr;
+    juce::RangedAudioParameter* voiceParam = nullptr;
+    juce::RangedAudioParameter* hfParam = nullptr;
+    std::unique_ptr<juce::SliderParameterAttachment> prAtt, gainAtt, hfAtt;
+    std::unique_ptr<juce::ParameterAttachment> modeAtt, voiceAtt;
+
+    struct ClickAway final : juce::MouseListener
+    {
+        explicit ClickAway (ValueEntry& e) : entry (e) {}
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            if (entry.isVisible() && e.eventComponent != &entry && ! entry.isParentOf (e.eventComponent))
+                entry.dismiss (true);
+        }
+        ValueEntry& entry;
+    } clickAway { entry };
+
+    juce::OwnedArray<juce::SliderParameterAttachment> sliderAtts;
+    juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> buttonAtts;
+    juce::OwnedArray<juce::ParameterAttachment> watchers;
+};
+
+//==============================================================================
+CompleteCompressorEditor::CompleteCompressorEditor (CompleteCompressorProcessor& p) : juce::AudioProcessorEditor (p), proc (p)
+{
+    setLookAndFeel (&lnf);
+    face = std::make_unique<Faceplate> (p, *this);
+    addAndMakeVisible (*face);
+    tooltips.toFront (false);
+    face->setBounds (0, 0, kWidth, kHeight);
+    applySize();
+    lastTick = juce::Time::getMillisecondCounterHiRes();
+    startTimerHz (30);
+}
+
+CompleteCompressorEditor::~CompleteCompressorEditor()
+{
+    stopTimer();
+    fileChooser.reset();
+    face.reset();
+    setLookAndFeel (nullptr);
+}
+
+void CompleteCompressorEditor::applySize()
+{
+    const float s = juce::jlimit (0.5f, 3.0f, proc.uiScale.load());
+    face->setTransform (juce::AffineTransform::scale (s));
+    setSize (juce::roundToInt ((float) kWidth * s), juce::roundToInt ((float) kHeight * s));
+}
+
+void CompleteCompressorEditor::timerCallback()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const float dt = (float) juce::jlimit (0.0, 0.2, (now - lastTick) * 0.001);
+    lastTick = now;
+
+    auto& e = proc.getEngine();
+    auto& f = *face;
+    const auto ep = proc.readParams();
+    const bool linked = ep.stereo == cc::StereoMode::Link;
+    const int shownCh = linked ? 0 : proc.uiChannel.load();
+    const int mode = proc.uiMeter.load();
+    const float zeroVu = std::pow (10.0f, ep.calibrationDbfs / 10.0f);
+    auto vuOf = [zeroVu] (float ms) { return 10.0f * std::log10 (std::max (ms, 1e-12f) / zeroVu); };
+
+    float target[2];
+    for (int k = 0; k < 2; ++k)
+    {
+        const int c = k == 0 ? shownCh : 1 - shownCh;
+        if (mode == 0)
+            target[k] = linked ? -std::max (e.gainReductionDb (0), e.gainReductionDb (1)) : -e.gainReductionDb (c);
+        else if (mode == 1)
+            target[k] = linked ? vuOf (e.inputMeanSquare()) : vuOf (e.inputMeanSquare (c));
+        else
+            target[k] = linked ? vuOf (e.outputMeanSquare()) : vuOf (e.outputMeanSquare (c));
+        target[k] = std::max (-30.0f, target[k]);
+        // a VU movement's inertia over the engine's averaging (gain reduction comes straight from the cell)
+        const float k1 = 1.0f - std::exp (-dt / (mode == 0 ? 0.08f : 0.045f));
+        needle[k] += (target[k] - needle[k]) * k1;
+    }
+    const bool second = ! linked && f.shownModel() != cc::ModelId::Off;
+    f.vu.setNeedles (needle[0], needle[1], second);
+    f.vu.setLabel (mode == 0 ? "GAIN REDUCTION" : (mode == 1 ? "INPUT VU" : "OUTPUT VU"));
+    f.meterBox.setSelected (mode);
+    if (mode == 0)
+        f.setReadout (juce::String (std::max (0.0f, -target[0]), 1) + " dB GR");
+    else
+        f.setReadout (target[0] <= -29.95f ? juce::String ("< ") + minus() + "30 VU" : signedDb (target[0]) + " VU");
+
+    // auto gain in the advanced panel
+    if (! ep.autoGain) f.adv.setAgText ("OFF");
+    else if (! e.autoGainLocked()) f.adv.setAgText ("LEARNING");
+    else f.adv.setAgText (signedDb (e.autoGainDb()) + " dB HELD");
+    f.adv.relearn.setEnabled (ep.autoGain);
+
+    // EXT KEY is faint while the host sends no sidechain
+    const bool sc = proc.hasSidechain();
+    f.extKey.setDimmed (! sc);
+    f.extKey.setTooltip (sc ? "The detector listens to the host's sidechain input"
+                            : "No sidechain input is connected in the host: the detector hears the track");
+
+    if (savedFlashTicks > 0 && --savedFlashTicks == 0)
+        f.saveZone.setButtonText ("SAVE");
+    refreshPresetLabel();
+}
+
+void CompleteCompressorEditor::showQualityMenu()
+{
+    juce::PopupMenu m;
+    m.addSectionHeader ("QUALITY WHILE PLAYING");
+    auto& qp = param (proc, ParamIDs::quality);
+    const int current = juce::roundToInt (qp.convertFrom0to1 (qp.getValue()));
+    for (int i = 0; i < cc::kNumQualities; ++i)
+        m.addItem (i + 1, kQualityHelp[i], true, i == current);
+    m.addSeparator();
+    const double rate = proc.getRate();
+    const auto ep = proc.readParams();
+    for (int s = 0; s < 2; ++s)
+    {
+        const auto model = ep.slotModel[s];
+        if (model == cc::ModelId::Off || rate <= 0.0) continue;
+        const int factor = 1 << cc::factorIndexFor (model, current, rate);
+        m.addItem (-1, juce::String ("Slot ") + (s == 0 ? "A" : "B") + ": " + cc::kModelNames[(int) model] + " runs at "
+                           + juce::String (factor) + "x (" + juce::String (rate * factor / 1000.0, 1) + " kHz)",
+                   false, false);
+    }
+    auto& rp = param (proc, ParamIDs::renderQuality);
+    m.addItem (-1, juce::String ("Offline renders use ") + cc::kQualityNames[juce::roundToInt (rp.convertFrom0to1 (rp.getValue()))]
+                       + " (set in ADV)", false, false);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&face->quality), [this] (int r)
+    {
+        if (r > 0) setPlain (param (proc, ParamIDs::quality), (float) (r - 1));
+    });
+}
+
+void CompleteCompressorEditor::showPresetMenu()
+{
+    const auto files = proc.presets.list();
+    const auto current = proc.presets.currentFile;
+    juce::PopupMenu m;
+    m.addSectionHeader ("COMPLETE COMPRESSOR " CC_VERSION_STRING);
+    if (files.isEmpty())
+        m.addItem (-1, "No presets saved yet", false, false);
+    for (int i = 0; i < files.size(); ++i)
+        m.addItem (1000 + i, PresetManager::displayName (files[i]), true, files[i] == current);
+    m.addSeparator();
+    m.addItem (1, "Previous preset", ! files.isEmpty());
+    m.addItem (2, "Next preset", ! files.isEmpty());
+    m.addItem (3, "Save preset...");
+    m.addItem (7, "Load preset file...");
+    m.addItem (4, "Delete \"" + proc.presets.currentName + "\"", current.existsAsFile());
+    m.addItem (5, "Reset to default");
+    m.addItem (6, "Show presets folder");
+    m.addSeparator();
+
+    juce::PopupMenu sizes;
+    for (int i = 0; i < (int) std::size (kUiScales); ++i)
+        sizes.addItem (200 + i, juce::String (juce::roundToInt (kUiScales[i] * 100.0f)) + " %", true,
+                       std::abs (proc.uiScale.load() - kUiScales[i]) < 0.01f);
+    m.addSubMenu ("Interface size", sizes);
+
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&face->menuZone),
+                     [this, files, current] (int r)
+                     {
+                         if (r >= 1000 && r - 1000 < files.size()) proc.presets.load (files[r - 1000]);
+                         else if (r >= 200 && r < 200 + (int) std::size (kUiScales)) { proc.uiScale.store (kUiScales[r - 200]); applySize(); }
+                         else if (r == 1) proc.presets.step (-1);
+                         else if (r == 2) proc.presets.step (1);
+                         else if (r == 3) chooseAndSavePreset();
+                         else if (r == 4) proc.presets.remove (current);
+                         else if (r == 5) proc.presets.resetToDefault();
+                         else if (r == 6) PresetManager::getFolder().startAsProcess();
+                         else if (r == 7) chooseAndLoadPreset();
+                         refreshPresetLabel();
+                     });
+}
+
+void CompleteCompressorEditor::chooseAndSavePreset()
+{
+    const auto current = proc.presets.currentFile;
+    const auto start = current.existsAsFile() ? current
+                                              : PresetManager::getFolder().getChildFile (PresetManager::suggestName() + PresetManager::kExtension);
+    fileChooser = std::make_unique<juce::FileChooser> ("Save preset", start, juce::String ("*") + PresetManager::kExtension);
+    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [safe = juce::Component::SafePointer<CompleteCompressorEditor> (this)] (const juce::FileChooser& fc)
+                              {
+                                  const auto file = fc.getResult();
+                                  if (safe != nullptr && file != juce::File())
+                                      safe->savePresetTo (file);
+                              });
+}
+
+void CompleteCompressorEditor::chooseAndLoadPreset()
+{
+    fileChooser = std::make_unique<juce::FileChooser> ("Load preset", PresetManager::getFolder(), juce::String ("*") + PresetManager::kExtension);
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe = juce::Component::SafePointer<CompleteCompressorEditor> (this)] (const juce::FileChooser& fc)
+                              {
+                                  const auto file = fc.getResult();
+                                  if (safe == nullptr || file == juce::File()) return;
+                                  if (! safe->proc.presets.load (file))
+                                      safe->showProblem ("Preset not loaded", file.getFileName() + " isn't a Complete Compressor preset.");
+                                  safe->refreshPresetLabel();
+                              });
+}
+
+bool CompleteCompressorEditor::savePresetTo (const juce::File& file)
+{
+    const auto result = proc.presets.saveTo (file);
+    if (result.failed())
+    {
+        showProblem ("Preset not saved", result.getErrorMessage());
+        return false;
+    }
+    face->saveZone.setButtonText ("SAVED");
+    savedFlashTicks = 45;
+    refreshPresetLabel();
+    return true;
+}
+
+void CompleteCompressorEditor::showProblem (const juce::String& title, const juce::String& message)
+{
+    juce::NativeMessageBox::showForOptionsAsync (juce::MessageBoxOptions()
+                                                     .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                                     .withTitle (title)
+                                                     .withMessage (message)
+                                                     .withButton ("OK", 1)
+                                                     .withAssociatedComponent (this),
+                                                 std::function<void (int)> {});
+}
+
+void CompleteCompressorEditor::refreshPresetLabel()
+{
+    const auto& f = proc.presets.currentFile;
+    const auto label = f != juce::File() ? f.getFileNameWithoutExtension().toUpperCase() : juce::String ("MENU");
+    if (face->menuZone.getButtonText() != label)
+        face->menuZone.setButtonText (label);
+}

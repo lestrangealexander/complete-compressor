@@ -1,0 +1,94 @@
+// Complete Compressor engine — what every hardware model provides
+#pragma once
+
+#include <array>
+
+namespace cc
+{
+/** The five units, in the order of the MODEL buttons. */
+enum class ModelId : int { M1176 = 0, LA2A = 1, LA3A = 2, M670 = 3, TG = 4, Off = 5 };
+inline constexpr int kNumModels = 5;
+inline constexpr const char* kModelNames[kNumModels] = { "1176", "LA2A", "LA3A", "670", "TG" };
+
+/** True for the models built so far (the others are greyed out on the faceplate). */
+inline constexpr bool modelAvailable (ModelId m) noexcept { return m == ModelId::LA2A; }
+
+/** A model's own controls, as plain values in the units shown on the faceplate. Each model documents its
+    indices (La2a.h for the LA2A). */
+inline constexpr int kMaxModelParams = 12;
+using ModelParams = std::array<float, kMaxModelParams>;
+
+/** A model's controls for each channel: in DUAL and M/S each channel has its own; in LINK both are the same. */
+struct StereoParams
+{
+    ModelParams ch[2] {};
+    static StereoParams both (const ModelParams& p) { StereoParams s; s.ch[0] = s.ch[1] = p; return s; }
+};
+
+enum class StereoMode : int { Link = 0, Dual = 1, MidSide = 2 };
+
+/** The controls every model shares. */
+struct SharedParams
+{
+    float scHpfHz = 0.0f;     // detector high-pass; 0 = off
+    bool extKey = false;      // the detector listens to the host's sidechain input
+    bool linked = true;       // one detector for both channels (STEREO on LINK)
+};
+
+/** Base-rate samples of linear-phase delay every model adds (for its transformers' high-frequency
+    roll-off, done without phase shift); a model that needs less pads up to it. */
+inline constexpr int kModelDelay = 8;
+
+/** Volts at the hardware's line level: 0 VU = +4 dBu = 1.228 V RMS. */
+inline constexpr float kZeroVuVolts = 1.2276f;
+
+/** A hardware unit, processing two channels at its oversampled rate, in volts. */
+class Model
+{
+public:
+    virtual ~Model() = default;
+
+    /** Allocates; `rate` is the oversampled rate the model runs at, `factor` the oversampling factor.
+        The model must delay its output by exactly kModelDelay * factor samples at that rate. */
+    virtual void prepare (double rate, int factor, int maxBlock) = 0;
+    virtual void reset() = 0;
+    /** Controls for the next block, per channel. Called before every process(). Settings that belong to
+        the unit as a whole (a voice, a rear trim) are read from channel 1's. */
+    virtual void setParams (const StereoParams&, const SharedParams&) = 0;
+    /** In place. `key` holds the sidechain key (same rate and units) when SharedParams::extKey is set,
+        otherwise it is null. numCh is 1 or 2. */
+    virtual void process (float* const* io, const float* const* key, int numCh, int n) noexcept = 0;
+
+    /** Gain reduction now, in dB (>= 0), per channel. */
+    virtual float gainReductionDb (int ch) const noexcept = 0;
+    /** The model's small-signal gain with no gain reduction at the current settings, in dB: what auto gain
+        cancels at once (the makeup controls and the unit's own gain structure). */
+    virtual float staticGainDb (int ch) const noexcept = 0;
+};
+
+} // namespace cc
+
+namespace cc
+{
+/** Playback quality: ECO, STD, HQ. Each model runs at the lowest power-of-two multiple of the session rate
+    that reaches its internal rate for that quality (the LA2A needs little; the fast units need more). */
+inline constexpr int kNumQualities = 3;
+inline constexpr const char* kQualityNames[kNumQualities] = { "ECO", "STD", "HQ" };
+
+inline double targetRateFor (ModelId m, int quality) noexcept
+{
+    quality = quality < 0 ? 0 : (quality > 2 ? 2 : quality);
+    if (m == ModelId::LA2A) { constexpr double r[3] = { 0.0, 88200.0, 176400.0 }; return r[quality]; }
+    constexpr double r[3] = { 88200.0, 176400.0, 352800.0 };
+    return r[quality];
+}
+
+/** Oversampling factor index (0..4 for 1x..16x) for a model at a session rate and quality. */
+inline int factorIndexFor (ModelId m, int quality, double sessionRate) noexcept
+{
+    const double target = targetRateFor (m, quality);
+    int ri = 0;
+    while (ri < 4 && sessionRate * (double) (1 << ri) < target * 0.99) ++ri;
+    return ri;
+}
+} // namespace cc

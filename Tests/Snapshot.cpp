@@ -1,0 +1,168 @@
+// Developer tool: render the Complete Compressor editor to PNG with live audio running through it, and
+// click its controls the way a user would.
+//   CCSnapshot <output folder>
+#include "PluginEditor.h"
+#include <cmath>
+
+namespace
+{
+template <typename T>
+T* find (juce::Component& root, std::function<bool (T&)> pred = {})
+{
+    for (auto* c : root.getChildren())
+    {
+        if (auto* t = dynamic_cast<T*> (c))
+            if (pred == nullptr || pred (*t))
+                return t;
+        if (auto* deeper = find<T> (*c, pred))
+            return deeper;
+    }
+    return nullptr;
+}
+
+int failures = 0;
+void check (bool ok, const juce::String& what)
+{
+    std::printf ("  %s  %s\n", ok ? "ok  " : "FAIL", what.toRawUTF8());
+    if (! ok) ++failures;
+}
+
+void click (juce::Component& c)
+{
+    if (auto* b = dynamic_cast<juce::Button*> (&c))
+        b->triggerClick();
+}
+} // namespace
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
+    outDir.createDirectory();
+
+    CompleteCompressorProcessor proc;
+    proc.setPlayConfigDetails (2, 2, 48000.0, 512);
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    proc.prepareToPlay (48000.0, 512);
+    std::printf ("prepareToPlay: %.0f ms, latency %d samples\n", juce::Time::getMillisecondCounterHiRes() - t0, proc.getLatencySamples());
+    auto get = [&proc] (const juce::String& id) { return proc.apvts.getRawParameterValue (id)->load(); };
+    auto set = [&proc] (const juce::String& id, float v)
+    {
+        auto* p = proc.apvts.getParameter (id);
+        p->setValueNotifyingHost (p->convertTo0to1 (v));
+    };
+
+    // programme: a drum-ish pulse over a chord, hot enough to compress (about +6 VU on the beats)
+    juce::AudioBuffer<float> buf (2, 512);
+    juce::MidiBuffer midi;
+    double ph[3] = { 0, 0, 0 };
+    const double fr[3] = { 110.0, 277.2, 659.3 };
+    long n = 0;
+    auto runAudio = [&] (int blocks)
+    {
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int i = 0; i < 512; ++i, ++n)
+            {
+                float x = 0.0f;
+                for (int k = 0; k < 3; ++k)
+                {
+                    ph[k] += 2.0 * juce::MathConstants<double>::pi * fr[k] / 48000.0;
+                    x += 0.12f * (float) std::sin (ph[k]);
+                }
+                const double beat = std::fmod ((double) n / 48000.0, 0.5);
+                x *= (float) (0.5 + 0.5 * std::exp (-beat * 8.0));
+                buf.setSample (0, i, x);
+                buf.setSample (1, i, 0.8f * x);
+            }
+            proc.processBlock (buf, midi);
+        }
+    };
+    auto pump = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    ed->setVisible (true);
+    auto shoot = [&] (const juce::String& name, int rounds = 40)
+    {
+        for (int i = 0; i < rounds; ++i) { runAudio (3); pump (15); }
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        juce::PNGImageFormat png;
+        auto f = outDir.getChildFile (name);
+        f.deleteFile();
+        juce::FileOutputStream os (f);
+        png.writeImageToStream (img, os);
+        std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
+    };
+    auto pill = [&] (const juce::String& label)
+    {
+        return find<juce::Button> (*ed, [&label] (juce::Button& b) { return b.getButtonText() == label && b.isVisible(); });
+    };
+
+    std::printf ("Complete Compressor editor checks\n");
+    check (ed->getWidth() == 1000 && ed->getHeight() == 660, "editor is 1000 x 660 at 100 %");
+    check (proc.getLatencySamples() == cc::Engine::latencySamples(), "latency reported to the host");
+    shoot ("cc_la2a.png");
+    check (proc.getEngine().gainReductionDb (0) > 1.0f, "the LA2A compresses the test programme (GR "
+                                                         + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
+
+    auto* modelBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 6; });
+    check (modelBox != nullptr && modelBox->getSelected() == 1, "MODEL shows LA2A chosen in slot A");
+    check (modelBox != nullptr && ! modelBox->isCellEnabled (0) && modelBox->isCellEnabled (1) && ! modelBox->isCellEnabled (5),
+           "1176 greyed out (not built yet); OFF hidden in slot A");
+    if (modelBox != nullptr) { modelBox->pick (0); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "a click on a greyed-out model is ignored");
+
+    // the LA2A's MODE box
+    auto* modeBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 2 && s.getHeight() > 100; });
+    if (modeBox != nullptr) { modeBox->pick (1); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::slotParam (0, "la2a", "mode"))) == 1, "LIMIT selects limit mode in slot A");
+
+    // advanced panel
+    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+    if (auto* reissue = pill ("REISSUE")) { click (*reissue); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::slotParam (0, "la2a", "voice"))) == 1, "REISSUE selects the reissue voice");
+    shoot ("cc_la2a_limit_adv.png");
+    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+
+    // slot B: OFF shows the empty panel; LA2A there chains a second unit
+    auto* slotBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 2 && s.getHeight() < 60 && s.getWidth() > 200; });
+    if (slotBox != nullptr) { slotBox->pick (1); pump (30); }
+    check (proc.uiSlot.load() == 1 && modelBox != nullptr && modelBox->getSelected() == 5, "SLOT B shows OFF");
+    shoot ("cc_slot_b_empty.png", 10);
+    if (modelBox != nullptr) { modelBox->pick (1); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::modelB)) == 2, "LA2A in slot B");
+    shoot ("cc_chain_la2a_la2a.png");
+
+    // stereo DUAL: channel 2 starts from channel 1's settings, then has its own
+    if (slotBox != nullptr) { slotBox->pick (0); pump (30); }
+    set (ParamIDs::slotParam (0, "la2a", "pr"), 70.0f);
+    auto* stereo = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 3 && s.getWidth() == 173; });
+    if (stereo != nullptr) { stereo->pick (1); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::stereo)) == 1, "DUAL selected");
+    check (std::abs (get (ParamIDs::slotParam (0, "la2a", "pr", 1)) - 70.0f) < 0.01f, "channel 2 starts from channel 1's PEAK REDUCTION");
+    if (auto* ch2 = pill ("CH 2")) { click (*ch2); pump (30); }
+    auto* pr = find<cc::ui::FaceKnob> (*ed, [] (cc::ui::FaceKnob& k) { return k.isVisible() && k.getKnobCentre().x < 200.0f && k.getKnobCentre().y < 400.0f; });
+    if (pr != nullptr) { pr->slider.setValue (30.0, juce::sendNotificationSync); pump (30); }
+    std::printf ("    ch1 pr %.2f, ch2 pr %.2f, uiChannel %d, knob %s\n", get (ParamIDs::slotParam (0, "la2a", "pr", 0)),
+                 get (ParamIDs::slotParam (0, "la2a", "pr", 1)), proc.uiChannel.load(), pr != nullptr ? "found" : "missing");
+    check (std::abs (get (ParamIDs::slotParam (0, "la2a", "pr", 1)) - 30.0f) < 0.01f
+               && std::abs (get (ParamIDs::slotParam (0, "la2a", "pr", 0)) - 70.0f) < 0.01f,
+           "CH 2's knob moves channel 2 only");
+    shoot ("cc_dual_ch2.png");
+
+    if (auto* ag = pill ("AG")) { click (*ag); pump (30); }
+    check (get (ParamIDs::autoGain) < 0.5f, "AG turns auto gain off");
+    auto* bypass = pill ("BYPASS");
+    if (bypass != nullptr) { click (*bypass); pump (30); }
+    check (get (ParamIDs::bypass) > 0.5f, "BYPASS engages");
+    shoot ("cc_bypass.png", 10);
+
+    proc.uiScale.store (1.5f);
+    ed.reset (proc.createEditor());
+    check (ed->getWidth() == 1500 && ed->getHeight() == 990, "interface size 150 %");
+    shoot ("cc_150.png", 5);
+    ed.reset();
+
+    std::printf ("%s (%d failure%s)\n", failures == 0 ? "all good" : "PROBLEMS", failures, failures == 1 ? "" : "s");
+    return failures == 0 ? 0 : 1;
+}

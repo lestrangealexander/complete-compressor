@@ -1,0 +1,109 @@
+// Complete Compressor — Sound Aquarium
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "PresetManager.h"
+#include "engine/Engine.h"
+
+namespace ParamIDs
+{
+inline constexpr const char* modelA = "modelA";            // 1176, LA2A, LA3A, 670, TG
+inline constexpr const char* modelB = "modelB";            // OFF, 1176, LA2A, LA3A, 670, TG
+inline constexpr const char* quality = "quality";          // ECO, STD, HQ (playback)
+inline constexpr const char* renderQuality = "renderQuality";
+inline constexpr const char* calibration = "calibration";  // dBFS RMS of 0 VU
+inline constexpr const char* scHpf = "scHpf";              // Hz; the bottom of the range is OFF
+inline constexpr const char* extKey = "extKey";
+inline constexpr const char* stereo = "stereo";            // LINK, DUAL, M/S
+inline constexpr const char* mix = "mix";
+inline constexpr const char* output = "output";
+inline constexpr const char* autoGain = "autoGain";
+inline constexpr const char* delta = "delta";
+inline constexpr const char* bypass = "bypass";
+
+/** A model's own control in a slot: "a_la2a_pr", "b_la2a_gain" ... ; channel 1 is also the linked setting,
+    channel 2 (DUAL and M/S) adds "_2": "a_la2a_pr_2". */
+juce::String slotParam (int slot, const char* model, const char* control, int channel = 0);
+
+/** The LA2A's per-channel controls, and the ones that belong to the unit as a whole. */
+inline constexpr const char* la2aChannelControls[] = { "pr", "gain", "mode" };
+inline constexpr const char* la2aUnitControls[] = { "voice", "hf" };
+} // namespace ParamIDs
+
+class CompleteCompressorProcessor final : public juce::AudioProcessor
+{
+public:
+    CompleteCompressorProcessor();
+    ~CompleteCompressorProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "Complete Compressor"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.05; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return "Default"; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    juce::AudioProcessorParameter* getBypassParameter() const override { return bypassParam; }
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+    juce::AudioProcessorValueTreeState apvts;
+    PresetManager presets;
+
+    // editor state kept with the session
+    std::atomic<float> uiScale { 1.0f };
+    std::atomic<int> uiSlot { 0 };        // which slot the faceplate shows
+    std::atomic<int> uiMeter { 0 };       // GR, IN, OUT
+    std::atomic<int> uiChannel { 0 };     // the channel shown in DUAL and M/S
+
+    cc::Engine& getEngine() noexcept { return engine; }
+    /** True when the host has connected a sidechain input. */
+    bool hasSidechain() const noexcept { return sidechainLive.load(); }
+    /** The sample rate the engine runs at (0 before the host prepares it). */
+    double getRate() const noexcept { return currentRate.load(); }
+
+    /** The engine's settings from the parameters now. */
+    cc::EngineParams readParams() const;
+
+    /** Copies channel 1's controls of both slots to channel 2 (when STEREO leaves LINK, so both channels
+        start where the linked pair was). */
+    void copyChannelOneToTwo();
+
+private:
+    cc::Engine engine;
+    juce::AudioProcessorParameter* bypassParam = nullptr;
+    std::atomic<bool> sidechainLive { false };
+    std::atomic<double> currentRate { 0.0 };
+
+    struct Raw
+    {
+        std::atomic<float>* modelA = nullptr; std::atomic<float>* modelB = nullptr;
+        std::atomic<float>* quality = nullptr; std::atomic<float>* renderQuality = nullptr;
+        std::atomic<float>* calibration = nullptr; std::atomic<float>* scHpf = nullptr;
+        std::atomic<float>* extKey = nullptr; std::atomic<float>* stereo = nullptr;
+        std::atomic<float>* mix = nullptr; std::atomic<float>* output = nullptr;
+        std::atomic<float>* autoGain = nullptr; std::atomic<float>* delta = nullptr;
+        std::atomic<float>* bypass = nullptr;
+        std::atomic<float>* la2a[2][2][3] {};   // [slot][channel][PR, GAIN, MODE]
+        std::atomic<float>* la2aUnit[2][2] {};  // [slot][VOICE, HF]
+    } raw;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CompleteCompressorProcessor)
+};
