@@ -619,6 +619,29 @@ public:
         return F[(size_t) i] + u * (f[(size_t) i] + sl[(size_t) i] * u);
     }
 
+    /** Where x falls on the grid, so several curves built on the same grid can be read with one lookup. */
+    struct Pos { int i = 0, edge = 0; double u = 0.0; };   // edge: -1 below, +1 above, else segment i at offset u
+    Pos locate (double x) const noexcept
+    {
+        if (x <= x0) return { 0, -1, x - x0 };
+        if (x >= x1) return { n - 1, 1, x - x1 };
+        const double t = (x - x0) * invDx;
+        const int i = std::min (n - 2, (int) t);
+        return { i, 0, (t - i) * dx };
+    }
+    double integralAt (const Pos& p) const noexcept
+    {
+        if (p.edge == 0) return F[(size_t) p.i] + p.u * (f[(size_t) p.i] + sl[(size_t) p.i] * p.u);
+        if (p.edge < 0) return f[0] * p.u + 0.5 * slopeLo * p.u * p.u;
+        return F[(size_t) n - 1] + f[(size_t) n - 1] * p.u + 0.5 * slopeHi * p.u * p.u;
+    }
+    double valueAt (const Pos& p) const noexcept
+    {
+        if (p.edge == 0) return f[(size_t) p.i] + p.u * invDx * (f[(size_t) p.i + 1] - f[(size_t) p.i]);
+        if (p.edge < 0) return f[0] + slopeLo * p.u;
+        return f[(size_t) n - 1] + slopeHi * p.u;
+    }
+
     /** One ADAA1 step; `state` holds the previous input and F(previous input). */
     struct State { double x = 0.0, Fx = 0.0; bool primed = false; };
     float process (float xf, State& s) const noexcept

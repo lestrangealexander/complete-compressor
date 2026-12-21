@@ -7,6 +7,9 @@ both positions of the Comp/Limit switch, at a fixed output gain. This script cut
 settings as are on disk, runs the plug-in's own LA2A model on them (Tools/fit/la2a_api.cpp, through
 ctypes) and adjusts the model's constants until its level over time matches the hardware's.
 
+Build the library first:
+  g++ -std=c++20 -O3 -shared -fPIC -o build_cli/libla2a.so Tools/fit/la2a_api.cpp Source/models/La2a.cpp Source/models/TubeAmp.cpp
+
   python3 Tools/fit/fit_la2a.py --data <dataset dir> [--iters 400] [--out Tools/fit/la2a_fit.json]
 """
 import argparse, ctypes, glob, json, os, re, sys, time
@@ -23,7 +26,7 @@ FP = ctypes.POINTER(ctypes.c_float)
 DP = ctypes.POINTER(ctypes.c_double)
 LIB.la2a_process.argtypes = [FP, FP, FP, ctypes.c_int, ctypes.c_double, ctypes.c_int, DP,
                              ctypes.c_double, ctypes.c_double, ctypes.c_int, ctypes.c_int, ctypes.c_double, ctypes.c_double]
-NAMES = ['inHpHz', 'inSat', 'outHpHz', 'outSat', 'outLpHz', 'outLpQ', 'rSeries', 'rLimit', 'rParallel', 'rDark',
+NAMES = ['inHpHz', 'inSat', 'inHystV', 'inHystW', 'outHpHz', 'outSat', 'outHystV', 'outHystW', 'outLpHz', 'outLpQ', 'rSeries', 'rLimit', 'rParallel', 'rDark',
          'ampMaxGain', 'ampH2', 'ampClipV', 'ampKnee', 'scGainDb', 'hfEmphasisDb', 'hfEmphasisHz', 'drvClipV', 'drvKnee',
          'elTau', 'kCell', 'q', 'tauAttack', 'tauFast', 'memShare', 'tauCharge', 'tauSlow', 'history', 'gainTaper', 'prTaper']
 assert len(NAMES) == NT

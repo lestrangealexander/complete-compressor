@@ -10,6 +10,28 @@ out on the faceplate until their phases arrive (next is the 1176). The LA2A is f
 a real Teletronix LA-2A (the SignalTrain data set, below); its vintage voice is the default and the
 reissue voice is in the advanced panel.
 
+### What the LA2A models (v0.2)
+
+Everything in the signal path except phase (the plugin stays phase-linear, so it nulls and sums cleanly):
+
+- **The amplifier, solved from its circuit**: two 12AX7 stages and a 12BH7 cathode follower with the
+  overall feedback loop, solved for every input level (Koren tube models). Its distortion (0.22 % at
+  +10 dBu out on the reissue, 0.38 % on the vintage voice, mostly 2nd harmonic) and its clipping come
+  from the circuit, not from a curve drawn to match.
+- **Grid current and bias shift**: when the second stage is driven into grid current, its coupling
+  capacitor charges and moves the bias, then recovers over about 50 ms (the "blocking" after a hard hit).
+- **Power-supply sag**: the amplifier and the 6AQ5 panel driver draw more current on loud passages, the
+  supply dips through its filter, and the amplifier's headroom follows (bloom).
+- **Transformers**: core saturation and hysteresis on the input and output transformers (more low-frequency
+  distortion on loud bass, as on the hardware; the vintage voice has older, softer iron), and the output
+  transformer's top-end lift measured from the SignalTrain recordings (+0.3 dB at 10 kHz, +0.6 dB at
+  15 kHz, +0.7 dB at 18 kHz), magnitude only.
+- **The T4 cell and electroluminescent panel**: fitted to the recordings (about 1 dB rms level error
+  across the recorded PEAK REDUCTION settings in both modes).
+
+Left out: the transformers' low-frequency roll-off (about −0.4 dB at 20 Hz on the hardware), because it
+can't be had without its phase shift; noise and hum.
+
 The Mac build is AU and VST3, universal for Apple Silicon and Intel, and needs macOS 11 or later.
 The Windows build is a 64-bit VST3 for Windows 10 or 11. Builds are for personal use, so they are
 not notarised or code-signed. There is no AAX build: in Pro Tools, use your VST3/AU wrapper (it passes

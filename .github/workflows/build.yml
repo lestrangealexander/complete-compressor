@@ -170,7 +170,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the offline renderer
-        run: g++ -std=c++20 -O3 -o cc_render Tests/cc_render.cpp Source/engine/Engine.cpp Source/engine/Slot.cpp Source/models/La2a.cpp
+        run: g++ -std=c++20 -O3 -o cc_render Tests/cc_render.cpp Source/engine/Engine.cpp Source/engine/Slot.cpp Source/models/La2a.cpp Source/models/TubeAmp.cpp
       - name: Engine checks
         run: |
           set -o pipefail

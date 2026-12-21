@@ -14,6 +14,7 @@
 
 #include "../engine/Dsp.h"
 #include "../engine/Model.h"
+#include "TubeAmp.h"
 
 namespace cc
 {
@@ -43,12 +44,19 @@ namespace la2a
 struct La2aTuning
 {
     // transformers: low-frequency corner (Hz), flux saturation (cubic, at 1 V-second normalised flux)
-    double inHpHz = 7.0, inSat = 0.004;
-    double outHpHz = 9.0, outSat = 0.004, outLpHz = 40000.0, outLpQ = 0.707;
+    // transformers: DC blocking only, far below the audio band (their real low-frequency roll-off and its
+    // phase are left out: no phase is modelled; what's left is under 1 degree at 20 Hz), core
+    // saturation, and hysteresis (volts of error at the core's coercive force; the switching width in
+    // units of the reference flux). Output: the top end of the reissue as measured in the SignalTrain
+    // recordings (+0.3 dB at 10 kHz, +0.6 dB at 15 kHz, +0.7 dB at 18 kHz: a damped resonance), magnitude only.
+    double inHpHz = 0.1, inSat = 0.004, inHystV = 4.0e-4, inHystW = 0.02;
+    double outHpHz = 0.2, outSat = 0.004, outHystV = 1.0e-3, outHystW = 0.02, outLpHz = 30600.0, outLpQ = 0.91;
     // attenuator (ohms)
     double rSeries = 68000.0, rLimit = 2700.0, rParallel = 95652.0 /* 100k || 2.2M */, rDark = 4.0e6;
     // audio amplifier: maximum gain (GAIN fully up), second-harmonic factor, clip level (volts peak)
-    double ampMaxGain = 171.0, ampH2 = 0.016, ampClipV = 11.0, ampKnee = 6.0;   // 40 dB through the unit at GAIN 100; 0.25 % THD, mostly 2nd, at +10 dBu out (UA spec)
+    // the amplifier itself is solved from its circuit (TubeAmp: 40 dB through the unit at GAIN 100, 0.22 %
+    // THD, mostly 2nd, at +10 dBu out); these are kept for the fitting tools' layout only
+    double ampMaxGain = 171.0, ampH2 = 0.016, ampClipV = 11.0, ampKnee = 6.0;
     // sidechain: gain (dB) from the PEAK REDUCTION pot to the panel, HF emphasis at 50 % (dB) and its corner,
     // the 6AQ5's swing (volts peak) and how hard it limits
     double scGainDb = 52.212, hfEmphasisDb = 4.0, hfEmphasisHz = 2500.0, drvClipV = 217.687, drvKnee = 2.0;
@@ -67,7 +75,7 @@ struct La2aTuning
     // is taken at this plugin's default calibration (0 VU = -18 dBFS), so at that setting the plugin answers
     // a given digital level as the recorded unit did.
 
-    static constexpr int kCount = 30;
+    static constexpr int kCount = 34;
     double* data() noexcept { return &inHpHz; }
     const double* data() const noexcept { return &inHpHz; }
 };
@@ -116,6 +124,12 @@ private:
         Delay pad, padOut;
         std::vector<float> w, stage[3];   // the amplifier's input, then each stage's faster signal
         double inFlux = 0.0, outFlux = 0.0, light = 0.0;
+        double inHyst = 0.0, outHyst = 0.0;   // the cores' hysteresis (fraction of the coercive force)
+        double shift = 0.0;                   // bias shift at the second stage's grid (V)
+        double sagI1 = 0.0, sagI = 0.0;       // supply current above idle, through the supply's two filter sections (A)
+        TubeAmp::State tube;                  // the amplifier's curve (ADAA) and operating point
+        TubeAmp::State tubeOld;               // after a voice change: the other amplifier, faded out
+        int fadeLeft = 0, fadeLen = 0;        // the fade, in samples at the amplifier's rate
         Biquad lightLp;   // the panel and cell can't follow audio-rate flicker: keeps it out of the control rate
         AdaaCurve::State amp, drv;
         float scState = 0.0f;
@@ -129,7 +143,7 @@ private:
 
     La2aTuning tunes[2];      // vintage, reissue
     La2aTuning tune;          // the one in use
-    int voice = 0;
+    int voice = 0, oldVoice = 0;
     bool tuningLocked = false;
     double rate = 96000.0;
     int ctrlEvery = 4, factor = 2, quality = 1, maxBlock = 1024;
@@ -162,7 +176,9 @@ private:
     double aEl = 0.0, aAtt = 0.0, aFast = 0.0, aCharge = 0.0, slowPerStep = 0.0;
     double nominalOut[2] = { 1.0, 1.0 }, nominalTap = 1.0;
     float grDb[2] = {};
-    AdaaCurve ampCurves[2], drvCurve;
+    TubeAmp tubes[2];   // vintage (older, softer tubes) and reissue amplifiers
+    AdaaCurve drvPower;
+    std::vector<float> opSupply, opSupply2;   // per sample, per channel: the amplifier's supply (sag)
     bool curvesBuilt = false;
 };
 

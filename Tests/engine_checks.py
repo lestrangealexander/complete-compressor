@@ -83,11 +83,13 @@ def null():
 def _alias_worst(fs, q, settings):
     worst = -999.0
     for f0 in (4999, 9973, 14983):
-        for (pr, gain, lvl) in settings:
+        for st in settings:
+            pr, gain, lvl = st[:3]
+            mode = st[3] if len(st) > 3 else 0
             n = fs * 2
             t = np.arange(n) / fs
             x = vu_amp(lvl) * np.sin(2 * np.pi * f0 * t)
-            y, _ = render(np.stack([x, x], 1), fs, pr=pr, gain=gain, ag=0, quality=q)
+            y, _ = render(np.stack([x, x], 1), fs, pr=pr, gain=gain, ag=0, quality=q, mode=mode)
             seg = y[fs // 2:fs // 2 + fs, 0]   # 1 s, steady
             w = np.kaiser(len(seg), 30.0)   # sidelobes far below the bar
             S = np.abs(np.fft.rfft(seg * w))
@@ -104,12 +106,13 @@ def _alias_worst(fs, q, settings):
 
 def alias():
     print('alias: worst non-harmonic component re the tone (fastest timing, 10-20 dB of reduction, hot input,')
+    print('  COMPRESS and LIMIT,')
     print('  GAIN up to 100). The most extreme case, GAIN 100 with PR 60 and +10 VU in (the amplifier asked for')
     print('  about +40 dBu, 24 dB past its +16 dBu maximum: a square wave), is listed for information; at ECO')
     print('  GAIN 100 is information only')
     ok = True
     bars = {0: -85.0, 1: -100.0, 2: -120.0}
-    normal = ((100, 40, 6), (60, 70, 10), (100, 70, 14))
+    normal = ((100, 40, 6), (60, 70, 10), (100, 70, 14), (100, 70, 14, 1))   # the last in LIMIT
     for fs in (44100, 48000):
         for q in (0, 1, 2):
             settings = normal + (((100, 100, 14),) if q >= 1 else ())
