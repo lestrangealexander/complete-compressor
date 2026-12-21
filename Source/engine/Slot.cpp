@@ -35,10 +35,12 @@ void Slot::prepare (double sessionRate, int maxBlk)
         keyBuf[c].assign ((size_t) maxBlock << 4, 0.0f);
         dryBuf[c].assign ((size_t) maxBlock, 0.0f);
     }
-    // every model is prepared up front at the rate it would run at, so a later swap allocates nothing
+    // every model is prepared up front for every quality, then at the rate it runs at now, so a later
+    // swap or quality change allocates nothing
     for (int m = 0; m < kNumModels; ++m)
         if (auto* mp = models[m].get())
         {
+            mp->prepareAll (rate, maxBlock);
             const int ri = factorIndexFor ((ModelId) m, quality, rate);
             mp->prepare (rate * (double) (1 << ri), 1 << ri, quality, maxBlock << ri);
         }

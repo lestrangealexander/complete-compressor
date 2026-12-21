@@ -53,6 +53,9 @@ public:
         `quality` ECO, STD or HQ (0..2). The model must delay its output by exactly kModelDelay * factor
         samples at that rate. */
     virtual void prepare (double rate, int factor, int quality, int maxBlock) = 0;
+    /** Called off the audio thread before prepare: does everything prepare might need at any quality
+        (designs, the largest buffers), so a quality change later on the audio thread allocates nothing. */
+    virtual void prepareAll (double sessionRate, int maxSessionBlock) { (void) sessionRate; (void) maxSessionBlock; }
     virtual void reset() = 0;
     /** Controls for the next block, per channel. Called before every process(). Settings that belong to
         the unit as a whole (a voice, a rear trim) are read from channel 1's. */

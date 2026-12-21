@@ -65,6 +65,16 @@ void La2a::setTuning (const La2aTuning& t)
     prepare (rate, factor, quality, maxBlock);
 }
 
+void La2a::prepareAll (double sessionRate, int maxSessionBlock)
+{
+    // the largest block (the highest factor) first, so every buffer is allocated at its biggest
+    for (int q = kNumQualities - 1; q >= 0; --q)
+    {
+        const int ri = factorIndexFor (ModelId::LA2A, q, sessionRate);
+        prepare (sessionRate * (double) (1 << ri), 1 << ri, q, maxSessionBlock << ri);
+    }
+}
+
 void La2a::prepare (double r, int f, int q, int block)
 {
     rate = r;
@@ -104,15 +114,30 @@ void La2a::rebuildFilters (bool full)
     // designed here, so a voice change on the audio thread only swaps coefficients.
     const int firDelay = factor == 1 ? 8 : (factor == 2 ? 16 : 32);
     if (full)
-        for (int v = 0; v < 2; ++v)
+    {
+        // from the cache when prepareAll has designed it (no allocation on the audio thread)
+        FirDesign* hit = nullptr;
+        for (auto& d : firCache)
+            if (d.rate == rate && d.delay == firDelay) { hit = &d; break; }
+        if (hit == nullptr)
         {
-            const double fc = tunes[v].outLpHz, q = tunes[v].outLpQ;
-            outTaps[v] = linearPhaseFir ([fc, q] (double f)
+            for (auto& d : firCache)
+                if (d.rate == 0.0) { hit = &d; break; }
+            if (hit == nullptr) hit = &firCache[0];
+            hit->rate = rate;
+            hit->delay = firDelay;
+            for (int v = 0; v < 2; ++v)
             {
-                const double r = f / fc;
-                return 1.0 / std::sqrt ((1.0 - r * r) * (1.0 - r * r) + (r / q) * (r / q));
-            }, firDelay, rate);
+                const double fc = tunes[v].outLpHz, q = tunes[v].outLpQ;
+                hit->taps[v] = linearPhaseFir ([fc, q] (double f)
+                {
+                    const double r = f / fc;
+                    return 1.0 / std::sqrt ((1.0 - r * r) * (1.0 - r * r) + (r / q) * (r / q));
+                }, firDelay, rate);
+            }
         }
+        for (int v = 0; v < 2; ++v) outTaps[v].assign (hit->taps[v].begin(), hit->taps[v].end());
+    }
     const auto& taps = outTaps[voice];
     const int rest = kModelDelay * factor - localDelay - firDelay;
     for (auto& c : ch)
@@ -120,18 +145,24 @@ void La2a::rebuildFilters (bool full)
         c.inHp.setHighPass (tune.inHpHz, rate);
         c.outHp.setHighPass (tune.outHpHz, rate);
         if (! full) { c.outLp.updateTaps (taps); continue; }   // a voice change: the filters keep their state
-        c.outLp.setTaps (taps, maxBlock);
-        c.w.assign ((size_t) maxBlock, 0.0f);
-        for (int k = 0; k < 3; ++k) c.stage[k].assign ((size_t) (maxBlock << (k + 1)), 0.0f);
-        const double* hb[3] = { osf::kHalfBand0, osf::kHalfBand1, osf::kHalfBand2 };
-        for (int k = 0; k < 3; ++k)
+        // buffers and half-bands are set up once, at the largest block; later only cleared
+        if (maxBlock > capBlock)
         {
-            c.up[k].setTaps (hb[k], osf::kHalfBandTaps[k], maxBlock << k);
-            c.dn[k].setTaps (hb[k], osf::kHalfBandTaps[k], maxBlock << k);
+            const int cb = maxBlock;
+            c.w.assign ((size_t) cb, 0.0f);
+            for (int k = 0; k < 3; ++k) c.stage[k].assign ((size_t) (cb << (k + 1)), 0.0f);
+            const double* hb[3] = { osf::kHalfBand0, osf::kHalfBand1, osf::kHalfBand2 };
+            for (int k = 0; k < 3; ++k)
+            {
+                c.up[k].setTaps (hb[k], osf::kHalfBandTaps[k], cb << k);
+                c.dn[k].setTaps (hb[k], osf::kHalfBandTaps[k], cb << k);
+            }
         }
+        c.outLp.setTaps (taps, std::max (maxBlock, capBlock));
         c.pad.setLength (padInner);
         c.padOut.setLength (std::max (0, rest));
     }
+    if (full) capBlock = std::max (capBlock, maxBlock);
     scHpfBuilt = -1.0f;
     hfBuilt = -1.0;
     const double dt = ctrlEvery / rate;

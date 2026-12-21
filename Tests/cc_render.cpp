@@ -10,7 +10,10 @@
 #include "../Source/models/La2a.h"
 #include "WavIO.h"
 
+#include <atomic>
 #include <chrono>
+#include <cmath>
+#include <new>
 #include <cstdlib>
 #include <iostream>
 #include <map>
@@ -90,8 +93,63 @@ EngineParams paramsFrom (const std::map<std::string, std::string>& kv)
 }
 } // namespace
 
+// --rtcheck: counts heap allocations made inside process() while every setting is switched
+static std::atomic<long> gAllocs { 0 };
+static std::atomic<bool> gCounting { false };
+void* operator new (std::size_t n)
+{
+    if (gCounting.load (std::memory_order_relaxed)) gAllocs.fetch_add (1, std::memory_order_relaxed);
+    if (void* p = std::malloc (n == 0 ? 1 : n)) return p;
+    throw std::bad_alloc();
+}
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept { std::free (p); }
+
 int main (int argc, char** argv)
 {
+    if (argc >= 2 && std::string (argv[1]) == "--rtcheck")
+    {
+        const double fs = argc > 2 ? std::atof (argv[2]) : 48000.0;
+        const int block = 256;
+        Engine e;
+        auto p = paramsFrom ({});
+        e.setParams (p);
+        e.prepare (fs, block, 2);
+        std::vector<float> l ((size_t) block, 0.0f), r ((size_t) block, 0.0f);
+        long phase = 0;
+        auto run = [&] (int blocks)
+        {
+            for (int b = 0; b < blocks; ++b, ++phase)
+            {
+                for (int i = 0; i < block; ++i) { l[(size_t) i] = 0.3f * std::sin (0.05f * (float) (phase * block + i)); r[(size_t) i] = l[(size_t) i]; }
+                float* io[2] = { l.data(), r.data() };
+                e.setParams (p);
+                gCounting = true;
+                e.process (io, 2, block);
+                gCounting = false;
+            }
+        };
+        run (100);
+        const long before = gAllocs.load();
+        for (int round = 0; round < 2; ++round)
+            for (int q : { 2, 0, 1 })
+            {
+                p.quality = q; run (60);
+                p.slotModel[1] = ModelId::LA2A; run (60);
+                p.slotModel[0] = ModelId::Off; run (60);
+                p.slotModel[0] = ModelId::LA2A; p.slotModel[1] = ModelId::Off; run (60);
+                for (auto& sp : p.slotParams[0][(int) ModelId::LA2A].ch) { sp[la2a::Voice] = 1.0f - sp[la2a::Voice]; sp[la2a::Mode] = 1.0f - sp[la2a::Mode]; }
+                run (60);
+                p.stereo = StereoMode::MidSide; run (60);
+                p.stereo = StereoMode::Dual; run (60);
+                p.stereo = StereoMode::Link; p.calibrationDbfs = -14.0f; run (60);
+                p.calibrationDbfs = -18.0f; p.nonRealtime = true; run (60);
+                p.nonRealtime = false; p.scHpfHz = 150.0f; run (60);
+                p.scHpfHz = 0.0f; run (60);
+            }
+        std::printf ("allocations inside process() while switching everything: %ld\n", gAllocs.load() - before);
+        return gAllocs.load() - before == 0 ? 0 : 1;
+    }
     if (argc >= 2 && std::string (argv[1]) == "--cpu")
     {
         const auto kv = parseArgs (2, argc, argv);

@@ -257,15 +257,23 @@ std::vector<float> linearPhaseFir (MagFn&& mag, int delay, double fs, double bet
 class Delay
 {
 public:
-    void setLength (int samples) { len = std::max (0, samples); buf.assign ((size_t) len + 1, 0.0f); pos = 0; }
-    void reset() { std::fill (buf.begin(), buf.end(), 0.0f); pos = 0; }
+    /** Allocates only when the line grows past anything it has held (so a later change on the audio thread
+        to a length it has had before allocates nothing). */
+    void setLength (int samples)
+    {
+        len = std::max (0, samples);
+        ring = (size_t) len + 1;
+        if (buf.size() < ring) buf.assign (ring, 0.0f);
+        reset();
+    }
+    void reset() { std::fill (buf.begin(), buf.begin() + (std::ptrdiff_t) std::min (ring, buf.size()), 0.0f); pos = 0; }
     /** Every stored sample set to v (a delayed control value that starts where it is). */
-    void fill (float v) { std::fill (buf.begin(), buf.end(), v); pos = 0; }
+    void fill (float v) { std::fill (buf.begin(), buf.begin() + (std::ptrdiff_t) std::min (ring, buf.size()), v); pos = 0; }
     float process (float x) noexcept
     {
         if (len == 0) return x;
         buf[pos] = x;
-        pos = pos + 1 == buf.size() ? 0 : pos + 1;
+        pos = pos + 1 == ring ? 0 : pos + 1;
         return buf[pos];
     }
     int length() const noexcept { return len; }
@@ -277,7 +285,7 @@ public:
 
 private:
     std::vector<float> buf;
-    size_t pos = 0;
+    size_t pos = 0, ring = 1;
     int len = 0;
 };
 
@@ -531,12 +539,15 @@ private:
 class BlockFirFilter
 {
 public:
+    /** Reuses its storage when the new filter fits in what it has held (no allocation then). */
     void setTaps (const std::vector<float>& taps, int maxBlock)
     {
-        h = taps;
+        h.assign (taps.begin(), taps.end());
         if (h.empty()) h.push_back (1.0f);
         hlen = (int) h.size();
-        buf.assign ((size_t) (hlen + maxBlock), 0.0f);
+        const size_t need = (size_t) (hlen + maxBlock);
+        if (buf.size() < need) buf.assign (need, 0.0f);
+        reset();
     }
     /** New coefficients of the same length, keeping the history. */
     void updateTaps (const std::vector<float>& taps)

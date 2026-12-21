@@ -79,6 +79,7 @@ public:
     La2a();
 
     void prepare (double rate, int factor, int quality, int maxBlock) override;
+    void prepareAll (double sessionRate, int maxSessionBlock) override;
     void reset() override;
     void setParams (const StereoParams&, const SharedParams&) override;
     void process (float* const* io, const float* const* key, int numCh, int n) noexcept override;
@@ -132,7 +133,11 @@ private:
     bool tuningLocked = false;
     double rate = 96000.0;
     int ctrlEvery = 4, factor = 2, quality = 1, maxBlock = 1024;
-    std::vector<float> outTaps[2];   // each voice's output roll-off, designed in prepare
+    std::vector<float> outTaps[2];   // each voice's output roll-off at the rate in use
+    // the roll-off designed for each rate the model can run at (prepareAll), so prepare designs nothing
+    struct FirDesign { double rate = 0.0; int delay = 0; std::vector<float> taps[2]; };
+    FirDesign firCache[4];
+    int capBlock = 0;                // the buffers' size: the largest block at any quality
     double lightAcc[2] = {};         // the light summed over a control step: the cell sees its average
     int ampStages = 2;      // the amplifier's own extra oversampling: 0, 2 (4x) or 3 (8x) half-band stages
 

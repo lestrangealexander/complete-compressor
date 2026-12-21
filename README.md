@@ -78,8 +78,9 @@ cmake --build build --config Release --target CompleteCompressor_VST3      # als
 
 CMake fetches JUCE 9.0.6 (or use `-DCC_JUCE_PATH=...`). `-DCC_BUILD_TOOLS=ON` adds `CCSnapshot`, which
 renders the editor to PNG and drives its controls. The engine has no JUCE dependency:
-`Tests/cc_render.cpp` renders WAV files through it and `Tests/engine_checks.py` checks latency, the
-bit-exact MIX 0 % and bypass, aliasing and distortion. `Tools/fit/fit_la2a.py` fits the LA2A to the
+`Tests/cc_render.cpp` renders WAV files through it (`--cpu` measures it, `--rtcheck` confirms nothing is
+allocated on the audio thread while every setting is switched) and `Tests/engine_checks.py all` checks
+latency, the bit-exact MIX 0 % and bypass, aliasing, distortion, clicks and auto gain. `Tools/fit/fit_la2a.py` fits the LA2A to the
 SignalTrain recordings.
 
 ## Credits

@@ -176,7 +176,8 @@ jobs:
           set -o pipefail
           pip install --quiet numpy scipy soundfile
           mkdir -p build_cli && cp cc_render build_cli/
-          python3 Tests/engine_checks.py 2>&1 | tee engine-checks.log
+          python3 Tests/engine_checks.py all 2>&1 | tee engine-checks.log
+          for fs in 44100 48000 96000; do ./build_cli/cc_render --rtcheck $fs | tee -a engine-checks.log; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

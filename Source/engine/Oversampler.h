@@ -18,17 +18,25 @@ public:
     void prepare (int factorIndex, int maxBlock)
     {
         ri = std::clamp (factorIndex, 0, 4);
-        cap = std::max (1, maxBlock);
-        const double* taps[4] = { osf::kStageA, osf::kHalfBand0, osf::kHalfBand1, osf::kHalfBand2 };
-        const int lens[4] = { osf::kStageATaps, osf::kHalfBandTaps[0], osf::kHalfBandTaps[1], osf::kHalfBandTaps[2] };
-        for (int s = 0; s < 4; ++s)
+        // the taps are the same at every factor and the buffers are sized for the largest, so a quality
+        // change on the audio thread allocates nothing once the first prepare has run
+        if (! tapsBuilt || maxBlock > cap)
         {
-            up[s].setTaps (taps[s], lens[s]);
-            down[s].setTaps (taps[s], lens[s]);
+            cap = std::max (1, maxBlock);
+            const double* taps[4] = { osf::kStageA, osf::kHalfBand0, osf::kHalfBand1, osf::kHalfBand2 };
+            const int lens[4] = { osf::kStageATaps, osf::kHalfBandTaps[0], osf::kHalfBandTaps[1], osf::kHalfBandTaps[2] };
+            for (int s = 0; s < 4; ++s)
+            {
+                up[s].setTaps (taps[s], lens[s]);
+                down[s].setTaps (taps[s], lens[s]);
+            }
+            for (auto& b : tmp) b.assign ((size_t) cap << 4, 0.0f);
+            pad.setLength (osf::kPadAtRate[4] + 16);
+            tail.setLength (kLatency);
+            tapsBuilt = true;
         }
         pad.setLength (ri > 0 ? osf::kPadAtRate[ri] : 0);
         tail.setLength (ri > 0 ? kLatency - osf::kChainDelay[ri] : kLatency);
-        for (auto& b : tmp) b.assign ((size_t) cap << ri, 0.0f);
         reset();
     }
 
@@ -87,6 +95,7 @@ public:
 
 private:
     int ri = 0, cap = 1;
+    bool tapsBuilt = false;
     UpStage up[4];
     DownStage down[4];
     Delay pad, tail;
