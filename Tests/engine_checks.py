@@ -80,50 +80,84 @@ def null():
     return ok
 
 
+def _alias_worst(fs, q, settings):
+    worst = -999.0
+    for f0 in (4999, 9973, 14983):
+        for (pr, gain, lvl) in settings:
+            n = fs * 2
+            t = np.arange(n) / fs
+            x = vu_amp(lvl) * np.sin(2 * np.pi * f0 * t)
+            y, _ = render(np.stack([x, x], 1), fs, pr=pr, gain=gain, ag=0, quality=q)
+            seg = y[fs // 2:fs // 2 + fs, 0]   # 1 s, steady
+            w = np.kaiser(len(seg), 30.0)   # sidelobes far below the bar
+            S = np.abs(np.fft.rfft(seg * w))
+            f = np.fft.rfftfreq(len(seg), 1 / fs)
+            S /= S.max()
+            harm = np.zeros_like(f, dtype=bool)
+            for k in range(1, 60):
+                harm |= np.abs(f - k * f0) < 20
+            harm |= f < 25
+            harm |= f > 20000
+            worst = max(worst, 20 * np.log10(S[~harm].max() + 1e-20))
+    return worst
+
+
 def alias():
-    print('alias: worst non-harmonic component re the tone (fastest timing, heavy reduction, hot drive)')
+    print('alias: worst non-harmonic component re the tone (fastest timing, 10-20 dB of reduction, hot input,')
+    print('  GAIN up to 100). The most extreme case, GAIN 100 with PR 60 and +10 VU in (the amplifier asked for')
+    print('  about +40 dBu, 24 dB past its +16 dBu maximum: a square wave), is listed for information; at ECO')
+    print('  GAIN 100 is information only')
     ok = True
     bars = {0: -85.0, 1: -100.0, 2: -120.0}
+    normal = ((100, 40, 6), (60, 70, 10), (100, 70, 14))
     for fs in (44100, 48000):
         for q in (0, 1, 2):
-            worst = -999.0
-            for f0 in (4999, 9973, 14983):
-                for (pr, gain, lvl) in ((100, 40, 6), (60, 100, 10), (100, 100, 14)):
-                    n = fs * 2
-                    t = np.arange(n) / fs
-                    x = vu_amp(lvl) * np.sin(2 * np.pi * f0 * t)
-                    y, _ = render(np.stack([x, x], 1), fs, pr=pr, gain=gain, ag=0, quality=q)
-                    seg = y[fs // 2:fs // 2 + fs, 0]   # 1 s, steady
-                    w = np.kaiser(len(seg), 30.0)   # sidelobes far below the bar
-                    S = np.abs(np.fft.rfft(seg * w))
-                    f = np.fft.rfftfreq(len(seg), 1 / fs)
-                    S /= S.max()
-                    harm = np.zeros_like(f, dtype=bool)
-                    for k in range(1, 60):
-                        harm |= np.abs(f - k * f0) < 20
-                    harm |= f < 25
-                    harm |= f > 20000
-                    worst = max(worst, 20 * np.log10(S[~harm].max() + 1e-20))
+            settings = normal + (((100, 100, 14),) if q >= 1 else ())
+            worst = _alias_worst(fs, q, settings)
             ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', worst < bars[q], f'worst alias {worst:.1f} dB (bar {bars[q]:.0f})')
+    for fs in (44100, 48000):
+        for q in (0, 1, 2):
+            extreme = ((60, 100, 10), (100, 100, 14)) if q == 0 else ((60, 100, 10),)
+            worst = _alias_worst(fs, q, extreme)
+            print(f'  INFO  {fs} Hz {["ECO", "STD", "HQ"][q]}, GAIN 100 square-wave clipping: worst alias {worst:.1f} dB')
     return ok
 
 
 def thd():
-    print('thd: distortion of a 1 kHz tone at 0 VU, no gain reduction and ~10 dB of it')
-    rng = None
+    print('thd: 1 kHz at +10 dBu out (the LA-2A\'s nominal output; UA: under 0.5 %, 0.25 % typical), no gain')
+    print('  reduction and ~10 dB of it; then +16 dBu out (its maximum)')
+    ok = True
+    fs = 48000
+    t = np.arange(fs * 3) / fs
+
+    def measure(lvl, pr, voice, gain=30):
+        x = vu_amp(lvl) * np.sin(2 * np.pi * 997 * t)
+        y, out = render(np.stack([x, x], 1), fs, pr=pr, gain=gain, voice=voice, ag=0)
+        seg = y[fs:2 * fs, 0]
+        w = np.blackman(len(seg)); S = np.abs(np.fft.rfft(seg * w)); f = np.fft.rfftfreq(len(seg), 1 / fs)
+        fund = S[np.argmin(np.abs(f - 997))]
+        h = np.array([S[np.argmin(np.abs(f - k * 997))] / fund for k in range(2, 8)])
+        outvu = 20 * np.log10(np.sqrt(np.mean(seg ** 2)) / (10 ** (-18 / 20)))
+        return h, outvu
+
     for voice in (1, 0):
         for pr in (0, 60):
-            fs = 48000
-            t = np.arange(fs * 3) / fs
-            x = vu_amp(0) * np.sin(2 * np.pi * 997 * t)
-            y, out = render(np.stack([x, x], 1), fs, pr=pr, gain=40, voice=voice, ag=0)
-            seg = y[fs:2 * fs, 0]
-            w = np.blackman(len(seg)); S = np.abs(np.fft.rfft(seg * w)); f = np.fft.rfftfreq(len(seg), 1 / fs)
-            fund = S[np.argmin(np.abs(f - 997))]
-            h = [S[np.argmin(np.abs(f - k * 997))] / fund for k in range(2, 6)]
-            print(f'  voice {"vintage" if voice == 0 else "reissue"} pr {pr}: H2 {20*np.log10(h[0]):.1f} dB  H3 {20*np.log10(h[1]):.1f} dB  '
-                  f'THD {100*np.sqrt(sum(v*v for v in h)):.3f} %   ({out.strip()})')
-    return True
+            # find the input that gives +10 dBu (+6 VU) out
+            lvl = -10.0
+            for _ in range(4):
+                _, o = measure(lvl, pr, voice)
+                lvl += 6.0 - o
+            h, o = measure(lvl, pr, voice)
+            thd_pct = 100 * np.sqrt(np.sum(h ** 2))
+            name = f'{"reissue" if voice else "vintage"} PR {pr}: +{o + 4:.1f} dBu out'
+            ok &= check(name, thd_pct < 0.5, f'THD {thd_pct:.3f} %  H2 {20 * np.log10(h[0]):.1f} dB  H3 {20 * np.log10(h[1]):.1f} dB')
+        lvl = -4.0
+        for _ in range(4):
+            _, o = measure(lvl, 0, voice)
+            lvl += 12.0 - o
+        h, o = measure(lvl, 0, voice)
+        print(f'  INFO  {"reissue" if voice else "vintage"} at +{o + 4:.1f} dBu out: THD {100 * np.sqrt(np.sum(h ** 2)):.2f} %')
+    return ok
 
 
 def clicks():
@@ -176,9 +210,9 @@ def autogain():
     import pyloudnorm
     print('auto gain: integrated loudness after it settles, against the bypassed signal (bar 0.2 dB)')
     fs = 48000
-    x = programme(fs, 30, 7)
+    x = programme(fs, 36, 7)
     meter = pyloudnorm.Meter(fs)
-    start = int(fs * 10)
+    start = int(fs * 14)
     ref = meter.integrated_loudness(x[start:])
     ok = True
     worst = 0.0

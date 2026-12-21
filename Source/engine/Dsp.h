@@ -4,6 +4,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#if defined(_MSC_VER) && ! defined(__clang__)
+ #include <xmmintrin.h>
+#endif
 #include <vector>
 
 namespace cc
@@ -11,18 +15,67 @@ namespace cc
 inline constexpr double kPi = 3.14159265358979323846;
 
 //==============================================================================
-/** Dot product with eight partial sums, so the compiler vectorises it without -ffast-math. */
+/** Dot product in explicit SIMD: NEON on Apple Silicon and SSE on Intel through the compilers' vector
+    types (clang, gcc), SSE intrinsics with MSVC. Four 4-wide partial sums keep the adder busy. Every
+    filter runs through this, so it decides most of the CPU. */
+#if defined(__GNUC__) || defined(__clang__)
+typedef float Vec4 __attribute__ ((vector_size (16)));
+inline Vec4 load4 (const float* p) noexcept { Vec4 v; std::memcpy (&v, p, sizeof (v)); return v; }
 inline float dot (const float* a, const float* b, int n) noexcept
 {
-    float acc[8] = {};
+    if (n == 8)   // the half-band phases: no loop, no tail
+    {
+        const Vec4 s = load4 (a) * load4 (b) + load4 (a + 4) * load4 (b + 4);
+        return (s[0] + s[1]) + (s[2] + s[3]);
+    }
+    if (n == 16)
+    {
+        const Vec4 s = (load4 (a) * load4 (b) + load4 (a + 4) * load4 (b + 4))
+                     + (load4 (a + 8) * load4 (b + 8) + load4 (a + 12) * load4 (b + 12));
+        return (s[0] + s[1]) + (s[2] + s[3]);
+    }
+    Vec4 s0 = {}, s1 = {}, s2 = {}, s3 = {};
     int i = 0;
-    for (; i + 8 <= n; i += 8)
-        for (int k = 0; k < 8; ++k)
-            acc[k] += a[i + k] * b[i + k];
-    float s = ((acc[0] + acc[4]) + (acc[1] + acc[5])) + ((acc[2] + acc[6]) + (acc[3] + acc[7]));
-    for (; i < n; ++i) s += a[i] * b[i];
-    return s;
+    for (; i + 16 <= n; i += 16)
+    {
+        s0 += load4 (a + i) * load4 (b + i);
+        s1 += load4 (a + i + 4) * load4 (b + i + 4);
+        s2 += load4 (a + i + 8) * load4 (b + i + 8);
+        s3 += load4 (a + i + 12) * load4 (b + i + 12);
+    }
+    for (; i + 4 <= n; i += 4) s0 += load4 (a + i) * load4 (b + i);
+    const Vec4 s = (s0 + s1) + (s2 + s3);
+    float r = (s[0] + s[1]) + (s[2] + s[3]);
+    for (; i < n; ++i) r += a[i] * b[i];
+    return r;
 }
+#elif defined(_MSC_VER)
+inline float dot (const float* a, const float* b, int n) noexcept
+{
+    __m128 s0 = _mm_setzero_ps(), s1 = _mm_setzero_ps(), s2 = _mm_setzero_ps(), s3 = _mm_setzero_ps();
+    int i = 0;
+    for (; i + 16 <= n; i += 16)
+    {
+        s0 = _mm_add_ps (s0, _mm_mul_ps (_mm_loadu_ps (a + i), _mm_loadu_ps (b + i)));
+        s1 = _mm_add_ps (s1, _mm_mul_ps (_mm_loadu_ps (a + i + 4), _mm_loadu_ps (b + i + 4)));
+        s2 = _mm_add_ps (s2, _mm_mul_ps (_mm_loadu_ps (a + i + 8), _mm_loadu_ps (b + i + 8)));
+        s3 = _mm_add_ps (s3, _mm_mul_ps (_mm_loadu_ps (a + i + 12), _mm_loadu_ps (b + i + 12)));
+    }
+    for (; i + 4 <= n; i += 4) s0 = _mm_add_ps (s0, _mm_mul_ps (_mm_loadu_ps (a + i), _mm_loadu_ps (b + i)));
+    alignas (16) float t[4];
+    _mm_store_ps (t, _mm_add_ps (_mm_add_ps (s0, s1), _mm_add_ps (s2, s3)));
+    float r = (t[0] + t[1]) + (t[2] + t[3]);
+    for (; i < n; ++i) r += a[i] * b[i];
+    return r;
+}
+#else
+inline float dot (const float* a, const float* b, int n) noexcept
+{
+    float r = 0.0f;
+    for (int i = 0; i < n; ++i) r += a[i] * b[i];
+    return r;
+}
+#endif
 
 /** n rounded up to a multiple of 8: filters pad their taps with zeros so dot() never runs a scalar tail. */
 inline int padTo8 (int n) noexcept { return (n + 7) & ~7; }

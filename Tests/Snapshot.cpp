@@ -99,6 +99,7 @@ int main (int argc, char** argv)
     };
 
     std::printf ("Complete Compressor editor checks\n");
+    set (ParamIDs::slotParam (0, "la2a", "pr"), 70.0f);   // some gain reduction on the test programme
     check (ed->getWidth() == 1000 && ed->getHeight() == 660, "editor is 1000 x 660 at 100 %");
     check (proc.getLatencySamples() == cc::Engine::latencySamples(), "latency reported to the host");
     shoot ("cc_la2a.png");
@@ -143,8 +144,6 @@ int main (int argc, char** argv)
     if (auto* ch2 = pill ("CH 2")) { click (*ch2); pump (30); }
     auto* pr = find<cc::ui::FaceKnob> (*ed, [] (cc::ui::FaceKnob& k) { return k.isVisible() && k.getKnobCentre().x < 200.0f && k.getKnobCentre().y < 400.0f; });
     if (pr != nullptr) { pr->slider.setValue (30.0, juce::sendNotificationSync); pump (30); }
-    std::printf ("    ch1 pr %.2f, ch2 pr %.2f, uiChannel %d, knob %s\n", get (ParamIDs::slotParam (0, "la2a", "pr", 0)),
-                 get (ParamIDs::slotParam (0, "la2a", "pr", 1)), proc.uiChannel.load(), pr != nullptr ? "found" : "missing");
     check (std::abs (get (ParamIDs::slotParam (0, "la2a", "pr", 1)) - 30.0f) < 0.01f
                && std::abs (get (ParamIDs::slotParam (0, "la2a", "pr", 0)) - 70.0f) < 0.01f,
            "CH 2's knob moves channel 2 only");

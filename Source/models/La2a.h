@@ -33,7 +33,7 @@ namespace la2a
     inline ModelParams defaults()
     {
         ModelParams p {};
-        p[PeakReduction] = 45.0f; p[Gain] = 40.0f; p[Mode] = 0.0f; p[Voice] = 0.0f; p[HfEmphasis] = 50.0f;
+        p[PeakReduction] = 45.0f; p[Gain] = 30.0f; p[Mode] = 0.0f; p[Voice] = 0.0f; p[HfEmphasis] = 50.0f;
         return p;
     }
 } // namespace la2a
@@ -48,16 +48,24 @@ struct La2aTuning
     // attenuator (ohms)
     double rSeries = 68000.0, rLimit = 2700.0, rParallel = 95652.0 /* 100k || 2.2M */, rDark = 4.0e6;
     // audio amplifier: maximum gain (GAIN fully up), second-harmonic factor, clip level (volts peak)
-    double ampMaxGain = 66.0, ampH2 = 0.010, ampClipV = 11.0, ampKnee = 6.0;
+    double ampMaxGain = 171.0, ampH2 = 0.016, ampClipV = 11.0, ampKnee = 6.0;   // 40 dB through the unit at GAIN 100; 0.25 % THD, mostly 2nd, at +10 dBu out (UA spec)
     // sidechain: gain (dB) from the PEAK REDUCTION pot to the panel, HF emphasis at 50 % (dB) and its corner,
     // the 6AQ5's swing (volts peak) and how hard it limits
-    double scGainDb = 47.0, hfEmphasisDb = 4.0, hfEmphasisHz = 2500.0, drvClipV = 160.0, drvKnee = 2.0;
+    double scGainDb = 52.212, hfEmphasisDb = 4.0, hfEmphasisHz = 2500.0, drvClipV = 217.687, drvKnee = 2.0;
     // panel + photoresistor: light smoothing (s), conductance law G = kCell * (light / 100 V^2)^q (siemens)
-    double elTau = 0.0015, kCell = 2.0e-5, q = 0.85;
+    double elTau = 5.089e-05, kCell = 0.00033124, q = 1.69387;
     // photoresistor dynamics (s): attack, fast release, memory share, memory charge, slow release, history
-    double tauAttack = 0.008, tauFast = 0.06, memShare = 0.7, tauCharge = 0.9, tauSlow = 1.6, history = 1.5;
+    double tauAttack = 0.00466, tauFast = 0.03599, memShare = 0.51626, tauCharge = 11.5955,
+           tauSlow = 0.8000, history = 3.6140;
     // pot laws (audio taper: (b^p - 1) / (b - 1))
-    double gainTaper = 81.0, prTaper = 81.0;
+    double gainTaper = 81.0, prTaper = 138.480;
+
+    // The sidechain and photoresistor values above are fitted (Tools/fit/fit_la2a.py) to the SignalTrain
+    // recordings of a UA Teletronix LA-2A reissue: 55 settings of PEAK REDUCTION in COMPRESS and LIMIT,
+    // 0.99 dB rms level error over 110 programme excerpts, with the published release kept in
+    // (half in 40-90 ms, the rest over 0.5-5 s, longer after long compression). The recordings' digital level
+    // is taken at this plugin's default calibration (0 VU = -18 dBFS), so at that setting the plugin answers
+    // a given digital level as the recorded unit did.
 
     static constexpr int kCount = 30;
     double* data() noexcept { return &inHpHz; }
@@ -99,12 +107,13 @@ private:
     {
         OnePole inHp, outHp, hpSc1, hpSc2, hf;
         Fir outLp;
-        // the amplifier's clipping runs 4x faster again (two half-band stages), so a GAIN driven into
-        // clipping stays clean; pad makes the stages' delay a whole number of samples
-        UpStage up1, up2;
-        DownStage dn1, dn2;
-        Delay pad4, padOut;
+        // the amplifier's clipping runs 4x or 8x faster again (two or three half-band stages), so a GAIN
+        // driven into clipping stays clean; pad makes the stages' delay a whole number of samples
+        UpStage up[3];
+        DownStage dn[3];
+        Delay pad, padOut;
         double inFlux = 0.0, outFlux = 0.0, light = 0.0;
+        Biquad lightLp;   // the panel and cell can't follow audio-rate flicker: keeps it out of the control rate
         AdaaCurve::State amp, drv;
         float scState = 0.0f;
         void reset();
@@ -121,7 +130,9 @@ private:
     bool tuningLocked = false;
     double rate = 96000.0;
     int ctrlEvery = 4, factor = 2, quality = 1;
-    int ampStages = 2;      // the amplifier's own extra oversampling: 0, 1 (2x) or 2 (4x)
+    std::vector<float> outTaps[2];   // each voice's output roll-off, designed in prepare
+    double lightAcc[2] = {};         // the light summed over a control step: the cell sees its average
+    int ampStages = 2;      // the amplifier's own extra oversampling: 0, 2 (4x) or 3 (8x) half-band stages
 
     // controls (targets and smoothed values)
     double prTarget[2] = {}, gainTarget[2] = {}, hfTarget = 0.5;

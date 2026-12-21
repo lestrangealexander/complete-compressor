@@ -4,10 +4,10 @@
 // reduction (and any clipping) takes away. The residual is the difference between the integrated loudness
 // of the dry input and of the processed signal, measured exactly as loudness meters do (ITU-R BS.1770:
 // K-weighted, 400 ms blocks every 100 ms, an absolute gate at -70 LUFS and a relative gate 10 LU under the
-// gated level, each signal gated on its own), over everything heard since learning began. The first
-// second after a start or a change is left out (the compressor is still settling); the value moves from
-// 1.6 s, is close after a few seconds and holds after 9 s of signal, so it never rides the music. Silence
-// doesn't count. The held value is saved with the session and presets. A change to anything that alters
+// gated level, each signal gated on its own), over the later half of what has been heard since learning
+// began. The first second after a start or a change is left out (the compressor is still settling); the
+// value moves from 1.6 s, is close after a few seconds and holds after 12 s of signal (judged on the last
+// six), so it never rides the music. Silence doesn't count. The held value is saved with the session and presets. A change to anything that alters
 // the loudness starts a new learning from the held value.
 #pragma once
 
@@ -18,7 +18,7 @@ namespace cc
 class AutoGain
 {
 public:
-    static constexpr double kBlockS = 0.1, kWarmUpS = 1.0, kStartAfterS = 1.6, kLockAfterS = 9.0;
+    static constexpr double kBlockS = 0.1, kWarmUpS = 1.0, kStartAfterS = 1.6, kLockAfterS = 12.0;
     static constexpr int kMaxBlocks = 160;   // 400 ms blocks every 100 ms: more than the learning needs
 
     void prepare (double fs)
@@ -119,24 +119,27 @@ private:
         learned += kBlockS;
         if (learned >= kStartAfterS - kWarmUpS)
         {
-            const double lr = gatedLoudness (blkRef), lp = gatedLoudness (blkProc);
+            // the later half of what has been heard: a compressor with a long memory (the LA2A's cell keeps
+            // deepening its reduction for ten seconds or so) is judged as it ends up, not as it started
+            const int from = numBlocks / 2;
+            const double lr = gatedLoudness (blkRef + from, numBlocks - from), lp = gatedLoudness (blkProc + from, numBlocks - from);
             if (lr > 0.0 && lp > 0.0) residual = 10.0 * std::log10 (lr / lp);
         }
         if (learned >= kLockAfterS - kWarmUpS) locked = true;
     }
 
     /** BS.1770 integrated loudness (as a mean power) of the stored blocks of one signal. */
-    double gatedLoudness (const double* blk) const noexcept
+    static double gatedLoudness (const double* blk, int count) noexcept
     {
         double sum = 0.0;
         int n = 0;
-        for (int i = 0; i < numBlocks; ++i)
+        for (int i = 0; i < count; ++i)
             if (blk[i] >= kAbsGate) { sum += blk[i]; ++n; }
         if (n == 0) return 0.0;
         const double rel = 0.1 * sum / n;   // 10 LU under the absolute-gated level
         sum = 0.0;
         n = 0;
-        for (int i = 0; i < numBlocks; ++i)
+        for (int i = 0; i < count; ++i)
             if (blk[i] >= kAbsGate && blk[i] >= rel) { sum += blk[i]; ++n; }
         return n > 0 ? sum / n : 0.0;
     }

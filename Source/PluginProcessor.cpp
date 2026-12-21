@@ -58,7 +58,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
                         .withValueFromStringFunction (parser (def))));
             };
             knob ("pr", "Peak Reduction", 45.0f);
-            knob ("gain", "Gain", 40.0f);
+            knob ("gain", "Gain", 30.0f);
             layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::slotParam (s, "la2a", "mode", c), 1 },
                                                                 prefix + "Mode" + suffix, StringArray { "Compress", "Limit" }, 0));
         }

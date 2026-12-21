@@ -38,7 +38,7 @@ struct SharedParams
 /** Base-rate samples of linear-phase delay every model adds (its transformers' high-frequency roll-off,
     done without phase shift, and the extra oversampling around a clipping stage); a model that needs
     less pads up to it, so every model has the same latency. */
-inline constexpr int kModelDelay = 32;
+inline constexpr int kModelDelay = 40;
 
 /** Volts at the hardware's line level: 0 VU = +4 dBu = 1.228 V RMS. */
 inline constexpr float kZeroVuVolts = 1.2276f;

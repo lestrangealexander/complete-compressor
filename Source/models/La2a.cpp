@@ -47,8 +47,11 @@ La2a::La2a()
 void La2a::Chan::reset()
 {
     inHp.reset(); outHp.reset(); hpSc1.reset(); hpSc2.reset(); hf.reset(); outLp.reset();
-    up1.reset(); up2.reset(); dn1.reset(); dn2.reset(); pad4.reset(); padOut.reset();
+    for (auto& u : up) u.reset();
+    for (auto& d : dn) d.reset();
+    pad.reset(); padOut.reset();
     inFlux = outFlux = light = 0.0;
+    lightLp.reset();
     amp = {}; drv = {};
     scState = 0.0f;
 }
@@ -67,7 +70,8 @@ void La2a::prepare (double r, int f, int q, int)
     factor = std::max (1, f);
     quality = q;
     tune = tunes[voice];
-    ctrlEvery = std::max (1, (int) std::lround (rate / 24000.0));
+    // the photoresistor is updated at 24 kHz (48 kHz at HQ), linearly interpolated in between
+    ctrlEvery = std::max (1, (int) std::lround (rate / (quality == 2 ? 48000.0 : 24000.0)));
     smoothK = 1.0 - std::exp (-1.0 / (rate * 0.02));
     if (! curvesBuilt)   // the curves don't depend on the rate: built once, so a quality change computes nothing here
     {
@@ -88,19 +92,26 @@ void La2a::prepare (double r, int f, int q, int)
 void La2a::rebuildFilters (bool full)
 {
     // the amplifier's own oversampling, once the model runs at 88.2 kHz or more (the signal is then
-    // band-limited enough for half-bands): 2x at ECO, 4x at STD and HQ. Its delay: 17 samples for one
-    // stage, 17 + 6.5 padded to 24 for two
-    ampStages = rate < 88000.0 ? 0 : (quality == 0 ? 1 : 2);
-    const int localDelay = ampStages == 0 ? 0 : (ampStages == 1 ? 17 : 24);
+    // band-limited enough for half-bands): 4x more at ECO, 8x more at STD and HQ. Its delay in model
+    // samples: 17 + 6.5 (padded to 24) for two stages, 17 + 6.5 + 2.75 (padded to 27) for three
+    ampStages = rate < 88000.0 ? 0 : (quality == 0 ? 2 : 3);
+    const int localDelay = ampStages == 0 ? 0 : (ampStages == 2 ? 24 : 27);
+    const int padInner = ampStages == 2 ? 2 : 6;   // at the innermost rate
     // the output transformer's high-frequency roll-off: the magnitude of a two-pole low-pass, made
-    // linear-phase; the rest of the model's delay budget is a plain delay
-    const int firDelay = factor == 1 ? 8 : 16;
-    const double fc = tune.outLpHz, q = tune.outLpQ;
-    const auto taps = linearPhaseFir ([fc, q] (double f)
-    {
-        const double r = f / fc;
-        return 1.0 / std::sqrt ((1.0 - r * r) * (1.0 - r * r) + (r / q) * (r / q));
-    }, firDelay, rate);
+    // linear-phase; the rest of the model's delay budget is a plain delay. Both voices' filters are
+    // designed here, so a voice change on the audio thread only swaps coefficients.
+    const int firDelay = factor == 1 ? 8 : (factor == 2 ? 16 : 32);
+    if (full)
+        for (int v = 0; v < 2; ++v)
+        {
+            const double fc = tunes[v].outLpHz, q = tunes[v].outLpQ;
+            outTaps[v] = linearPhaseFir ([fc, q] (double f)
+            {
+                const double r = f / fc;
+                return 1.0 / std::sqrt ((1.0 - r * r) * (1.0 - r * r) + (r / q) * (r / q));
+            }, firDelay, rate);
+        }
+    const auto& taps = outTaps[voice];
     const int rest = kModelDelay * factor - localDelay - firDelay;
     for (auto& c : ch)
     {
@@ -108,17 +119,20 @@ void La2a::rebuildFilters (bool full)
         c.outHp.setHighPass (tune.outHpHz, rate);
         if (! full) { c.outLp.updateTaps (taps); continue; }   // a voice change: the filters keep their state
         c.outLp.setTaps (taps);
-        c.up1.setTaps (osf::kHalfBand0, osf::kHalfBandTaps[0]);
-        c.dn1.setTaps (osf::kHalfBand0, osf::kHalfBandTaps[0]);
-        c.up2.setTaps (osf::kHalfBand1, osf::kHalfBandTaps[1]);
-        c.dn2.setTaps (osf::kHalfBand1, osf::kHalfBandTaps[1]);
-        c.pad4.setLength (2);
+        const double* hb[3] = { osf::kHalfBand0, osf::kHalfBand1, osf::kHalfBand2 };
+        for (int k = 0; k < 3; ++k)
+        {
+            c.up[k].setTaps (hb[k], osf::kHalfBandTaps[k]);
+            c.dn[k].setTaps (hb[k], osf::kHalfBandTaps[k]);
+        }
+        c.pad.setLength (padInner);
         c.padOut.setLength (std::max (0, rest));
     }
     scHpfBuilt = -1.0f;
     hfBuilt = -1.0;
     const double dt = ctrlEvery / rate;
     aEl = 1.0 - std::exp (-1.0 / (rate * tune.elTau));
+    for (auto& c : ch) c.lightLp.set (Biquad::lowPass (1000.0, rate, 0.7071));
     aAtt = 1.0 - std::exp (-dt / tune.tauAttack);
     aFast = 1.0 - std::exp (-dt / tune.tauFast);
     aCharge = 1.0 - std::exp (-dt / tune.tauCharge);
@@ -152,7 +166,8 @@ void La2a::reset()
         dOut[c] = dTap[c] = 0.0;
         grDb[c] = 0.0f;
     }
-    ctrlCount = 0;
+    ctrlCount = ctrlEvery;
+    lightAcc[0] = lightAcc[1] = 0.0;
     for (int c = 0; c < 2; ++c)
     {
         prGain[c] = prTarget[c];
@@ -265,13 +280,17 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
         if (--ctrlCount <= 0)
         {
             ctrlCount = ctrlEvery;
+            // the cell sees the light averaged over the step (not a single sample of it), so the light's
+            // ripple can't alias into the gain
+            const double inv = 1.0 / (double) ctrlEvery;
             if (link)
             {
-                updateCell (cell[0], std::max (ch[0].light, ch[1].light));
+                updateCell (cell[0], std::max (lightAcc[0], lightAcc[1]) * inv);
                 cell[1] = cell[0];
             }
             else
-                for (int c = 0; c < numCh; ++c) updateCell (cell[c], ch[c].light);
+                for (int c = 0; c < numCh; ++c) updateCell (cell[c], lightAcc[c] * inv);
+            lightAcc[0] = lightAcc[1] = 0.0;
             for (int c = 0; c < numCh; ++c)
             {
                 limitAmt[c] += std::clamp (limitTarget[c] - limitAmt[c], -limitStep, limitStep);
@@ -309,29 +328,32 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
             const double z = sc * invDrv;
             sc = drvV * (z + drvCurve.value (z));
             s.light += aEl * (sc * sc - s.light);
+            lightAcc[c] += std::max (0.0, s.lightLp.processD (s.light));
 
             // GAIN pot, 12AX7 / 12BH7 amplifier with overall feedback: nearly linear, a little second
             // harmonic, a soft limit near +20 dBu
             const float w = (float) (vo * ampGain[c] * invClip);
             double y;
-            if (ampStages == 2)
+            if (ampStages > 0)
             {
+                // up through the stages, the curve at the top rate, back down
                 const auto& curve = ampCurves[voice];
-                float a[2], b[4];
-                s.up1.process (w, a);
-                s.up2.process (a[0], b);
-                s.up2.process (a[1], b + 2);
-                for (auto& v : b) v = s.pad4.process (v + curve.process (v, s.amp));
-                const float lo0 = s.dn2.process (b[0], b[1]), lo1 = s.dn2.process (b[2], b[3]);
-                y = clip * (double) s.dn1.process (lo0, lo1);
-            }
-            else if (ampStages == 1)
-            {
-                const auto& curve = ampCurves[voice];
-                float a[2];
-                s.up1.process (w, a);
-                for (auto& v : a) v += curve.process (v, s.amp);
-                y = clip * (double) s.dn1.process (a[0], a[1]);
+                float buf[8], tmp[8];
+                int m = 1;
+                buf[0] = w;
+                for (int k = 0; k < ampStages; ++k)
+                {
+                    for (int j = 0; j < m; ++j) s.up[k].process (buf[j], tmp + 2 * j);   // in time order
+                    m *= 2;
+                    std::copy (tmp, tmp + m, buf);
+                }
+                for (int j = 0; j < m; ++j) buf[j] = s.pad.process (buf[j] + curve.process (buf[j], s.amp));
+                for (int k = ampStages - 1; k >= 0; --k)
+                {
+                    m /= 2;
+                    for (int j = 0; j < m; ++j) buf[j] = s.dn[k].process (buf[2 * j], buf[2 * j + 1]);
+                }
+                y = clip * (double) buf[0];
             }
             else
                 y = clip * (w + ampCurves[voice].process (w, s.amp));

@@ -68,7 +68,7 @@ EngineParams paramsFrom (const std::map<std::string, std::string>& kv)
                 return (float) (c == 1 && kv.count (k2) ? num (kv, k2, def) : num (kv, pre + k, def));
             };
             v[la2a::PeakReduction] = get ("pr", 45.0);
-            v[la2a::Gain] = get ("gain", 40.0);
+            v[la2a::Gain] = get ("gain", 30.0);
             v[la2a::Mode] = get ("mode", 0.0);
             v[la2a::Voice] = (float) num (kv, pre + "voice", 0.0);
             v[la2a::HfEmphasis] = (float) num (kv, pre + "hf", 50.0);
