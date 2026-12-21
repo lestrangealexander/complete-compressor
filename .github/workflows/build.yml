@@ -174,7 +174,7 @@ jobs:
       - name: Engine checks
         run: |
           set -o pipefail
-          pip install --quiet numpy scipy soundfile
+          pip install --quiet numpy scipy soundfile pyloudnorm
           mkdir -p build_cli && cp cc_render build_cli/
           python3 Tests/engine_checks.py all 2>&1 | tee engine-checks.log
           for fs in 44100 48000 96000; do ./build_cli/cc_render --rtcheck $fs | tee -a engine-checks.log; done
