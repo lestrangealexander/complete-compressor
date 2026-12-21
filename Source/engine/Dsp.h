@@ -269,6 +269,11 @@ public:
         return buf[pos];
     }
     int length() const noexcept { return len; }
+    void process (float* io, int n) noexcept
+    {
+        if (len == 0) return;
+        for (int i = 0; i < n; ++i) io[i] = process (io[i]);
+    }
 
 private:
     std::vector<float> buf;
@@ -405,6 +410,154 @@ private:
 };
 
 //==============================================================================
+// Block filters: a linear buffer holds the history followed by the block, and each tap is applied to the
+// whole block at once (an axpy the compiler vectorises), so short filters cost one multiply-add per tap
+// per sample with no per-sample call or horizontal sum. Same responses as UpStage / DownStage / Fir.
+
+/** y[i] = sum_j c[j] * x[i - off - j] over a block (x points at the block, its history before it).
+    Taps are taken four at a time, so the output is read and written once per four taps. */
+inline void blockFir (const float* c, int len, int off, const float* xAtBlock, int n, float* y) noexcept
+{
+    const float* x0 = xAtBlock - off;
+    int j = 0;
+    if (len >= 4)
+    {
+        const float c0 = c[0], c1 = c[1], c2 = c[2], c3 = c[3];
+        for (int i = 0; i < n; ++i) y[i] = c0 * x0[i] + c1 * x0[i - 1] + c2 * x0[i - 2] + c3 * x0[i - 3];
+        j = 4;
+    }
+    else
+    {
+        const float c0 = c[0];
+        for (int i = 0; i < n; ++i) y[i] = c0 * x0[i];
+        j = 1;
+    }
+    for (; j + 4 <= len; j += 4)
+    {
+        const float c0 = c[j], c1 = c[j + 1], c2 = c[j + 2], c3 = c[j + 3];
+        const float* x = x0 - j;
+        for (int i = 0; i < n; ++i) y[i] += c0 * x[i] + c1 * x[i - 1] + c2 * x[i - 2] + c3 * x[i - 3];
+    }
+    for (; j < len; ++j)
+    {
+        const float cj = c[j];
+        const float* x = x0 - j;
+        for (int i = 0; i < n; ++i) y[i] += cj * x[i];
+    }
+}
+
+/** x2 interpolation by a half-band (or any) FIR, a block at a time. */
+class BlockUp
+{
+public:
+    void setTaps (const double* taps, int numTaps, int maxBlock)
+    {
+        hlen = 1;
+        for (int q = 0; q < 2; ++q)
+        {
+            std::vector<float> c;
+            for (int i = q; i < numTaps; i += 2) c.push_back ((float) (2.0 * taps[i]));
+            int a = 0, b = (int) c.size();
+            while (a < b && std::fpclassify (c[(size_t) a]) == FP_ZERO) ++a;
+            while (b > a && std::fpclassify (c[(size_t) b - 1]) == FP_ZERO) --b;
+            off[q] = a;
+            ph[q].assign (c.begin() + a, c.begin() + b);
+            if (ph[q].empty()) ph[q].push_back (0.0f);
+            hlen = std::max (hlen, off[q] + (int) ph[q].size());
+        }
+        buf.assign ((size_t) (hlen + maxBlock), 0.0f);
+        tmp.assign ((size_t) maxBlock, 0.0f);
+        tmp2.assign ((size_t) maxBlock, 0.0f);
+    }
+    void reset() { std::fill (buf.begin(), buf.end(), 0.0f); }
+
+    /** n samples in, 2n out. */
+    void process (const float* in, int n, float* out) noexcept
+    {
+        float* x = buf.data() + hlen;
+        std::copy (in, in + n, x);
+        blockFir (ph[0].data(), (int) ph[0].size(), off[0], x, n, tmp.data());
+        blockFir (ph[1].data(), (int) ph[1].size(), off[1], x, n, tmp2.data());
+        for (int i = 0; i < n; ++i) { out[2 * i] = tmp[(size_t) i]; out[2 * i + 1] = tmp2[(size_t) i]; }
+        std::copy (buf.begin() + n, buf.begin() + n + hlen, buf.begin());
+    }
+
+private:
+    std::vector<float> ph[2], buf, tmp, tmp2;
+    int off[2] = {}, hlen = 1;
+};
+
+/** /2 decimation, a block at a time: 2n samples in, n out. */
+class BlockDown
+{
+public:
+    void setTaps (const double* taps, int numTaps, int maxBlock)
+    {
+        for (int q = 0; q < 2; ++q)
+        {
+            std::vector<float> c;
+            for (int i = q; i < numTaps; i += 2) c.push_back ((float) taps[i]);
+            int a = 0, b = (int) c.size();
+            while (a < b && std::fpclassify (c[(size_t) a]) == FP_ZERO) ++a;
+            while (b > a && std::fpclassify (c[(size_t) b - 1]) == FP_ZERO) --b;
+            off[q] = a;
+            ph[q].assign (c.begin() + a, c.begin() + b);
+            if (ph[q].empty()) ph[q].push_back (0.0f);
+            // the odd branch sees the odd sample before the current even one: one more step back
+            hl[q] = std::max (1, off[q] + (int) ph[q].size() + q);
+            buf[q].assign ((size_t) (hl[q] + maxBlock), 0.0f);
+        }
+        tmp.assign ((size_t) maxBlock, 0.0f);
+    }
+    void reset() { for (auto& b : buf) std::fill (b.begin(), b.end(), 0.0f); }
+
+    void process (const float* in, int n, float* out) noexcept
+    {
+        float* e = buf[0].data() + hl[0];
+        float* o = buf[1].data() + hl[1];
+        for (int i = 0; i < n; ++i) { e[i] = in[2 * i]; o[i] = in[2 * i + 1]; }
+        blockFir (ph[0].data(), (int) ph[0].size(), off[0], e, n, out);
+        blockFir (ph[1].data(), (int) ph[1].size(), off[1] + 1, o, n, tmp.data());
+        for (int i = 0; i < n; ++i) out[i] += tmp[(size_t) i];
+        for (int q = 0; q < 2; ++q) std::copy (buf[q].begin() + n, buf[q].begin() + n + hl[q], buf[q].begin());
+    }
+
+private:
+    std::vector<float> ph[2], buf[2], tmp;
+    int off[2] = {}, hl[2] = { 1, 1 };
+};
+
+/** A plain FIR, a block at a time. */
+class BlockFirFilter
+{
+public:
+    void setTaps (const std::vector<float>& taps, int maxBlock)
+    {
+        h = taps;
+        if (h.empty()) h.push_back (1.0f);
+        hlen = (int) h.size();
+        buf.assign ((size_t) (hlen + maxBlock), 0.0f);
+    }
+    /** New coefficients of the same length, keeping the history. */
+    void updateTaps (const std::vector<float>& taps)
+    {
+        if (taps.size() == h.size()) std::copy (taps.begin(), taps.end(), h.begin());
+    }
+    void reset() { std::fill (buf.begin(), buf.end(), 0.0f); }
+    void process (float* io, int n) noexcept
+    {
+        float* x = buf.data() + hlen;
+        std::copy (io, io + n, x);
+        blockFir (h.data(), hlen, 0, x, n, io);
+        std::copy (buf.begin() + n, buf.begin() + n + hlen, buf.begin());
+    }
+
+private:
+    std::vector<float> h, buf;
+    int hlen = 1;
+};
+
+//==============================================================================
 /** A memoryless curve f(x) evaluated with first-order antiderivative anti-aliasing (ADAA1):
     y = (F(x1) - F(x0)) / (x1 - x0), falling back to f at the midpoint when the step is tiny.
     f and F come from tables built once (linear interpolation of f, F integrated exactly from the
@@ -417,8 +570,10 @@ public:
     {
         x0 = lo; x1 = hi; n = std::max (16, points);
         dx = (hi - lo) / (n - 1);
-        f.resize ((size_t) n); F.resize ((size_t) n);
+        invDx = 1.0 / dx;
+        f.resize ((size_t) n); F.resize ((size_t) n); sl.assign ((size_t) n, 0.0);
         for (int i = 0; i < n; ++i) f[(size_t) i] = fn (lo + dx * i);
+        for (int i = 0; i + 1 < n; ++i) sl[(size_t) i] = 0.5 * (f[(size_t) i + 1] - f[(size_t) i]) * invDx;
         F[0] = 0.0;
         for (int i = 1; i < n; ++i) F[(size_t) i] = F[(size_t) i - 1] + 0.5 * dx * (f[(size_t) i - 1] + f[(size_t) i]);
         slopeLo = (f[1] - f[0]) / dx;
@@ -429,7 +584,7 @@ public:
     {
         if (x <= x0) return f[0] + slopeLo * (x - x0);
         if (x >= x1) return f[(size_t) n - 1] + slopeHi * (x - x1);
-        const double t = (x - x0) / dx;
+        const double t = (x - x0) * invDx;
         const int i = std::min (n - 2, (int) t);
         const double u = t - i;
         return f[(size_t) i] + u * (f[(size_t) i + 1] - f[(size_t) i]);
@@ -447,11 +602,10 @@ public:
             const double d = x - x1;
             return F[(size_t) n - 1] + f[(size_t) n - 1] * d + 0.5 * slopeHi * d * d;
         }
-        const double t = (x - x0) / dx;
+        const double t = (x - x0) * invDx;
         const int i = std::min (n - 2, (int) t);
         const double u = (t - i) * dx;
-        const double a = f[(size_t) i], s = (f[(size_t) i + 1] - f[(size_t) i]) / dx;
-        return F[(size_t) i] + a * u + 0.5 * s * u * u;
+        return F[(size_t) i] + u * (f[(size_t) i] + sl[(size_t) i] * u);
     }
 
     /** One ADAA1 step; `state` holds the previous input and F(previous input). */
@@ -472,8 +626,8 @@ public:
     }
 
 private:
-    std::vector<double> f, F;
-    double x0 = -1.0, x1 = 1.0, dx = 1.0, slopeLo = 1.0, slopeHi = 1.0;
+    std::vector<double> f, F, sl;   // sl: half each segment's slope
+    double x0 = -1.0, x1 = 1.0, dx = 1.0, invDx = 1.0, slopeLo = 1.0, slopeHi = 1.0;
     int n = 0;
 };
 

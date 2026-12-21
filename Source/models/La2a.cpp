@@ -50,6 +50,7 @@ void La2a::Chan::reset()
     for (auto& u : up) u.reset();
     for (auto& d : dn) d.reset();
     pad.reset(); padOut.reset();
+    std::fill (w.begin(), w.end(), 0.0f);
     inFlux = outFlux = light = 0.0;
     lightLp.reset();
     amp = {}; drv = {};
@@ -61,12 +62,13 @@ void La2a::setTuning (const La2aTuning& t)
     tunes[0] = tunes[1] = tune = t;
     tuningLocked = true;
     curvesBuilt = false;
-    prepare (rate, factor, quality, 0);
+    prepare (rate, factor, quality, maxBlock);
 }
 
-void La2a::prepare (double r, int f, int q, int)
+void La2a::prepare (double r, int f, int q, int block)
 {
     rate = r;
+    if (block > 0) maxBlock = block;
     factor = std::max (1, f);
     quality = q;
     tune = tunes[voice];
@@ -118,12 +120,14 @@ void La2a::rebuildFilters (bool full)
         c.inHp.setHighPass (tune.inHpHz, rate);
         c.outHp.setHighPass (tune.outHpHz, rate);
         if (! full) { c.outLp.updateTaps (taps); continue; }   // a voice change: the filters keep their state
-        c.outLp.setTaps (taps);
+        c.outLp.setTaps (taps, maxBlock);
+        c.w.assign ((size_t) maxBlock, 0.0f);
+        for (int k = 0; k < 3; ++k) c.stage[k].assign ((size_t) (maxBlock << (k + 1)), 0.0f);
         const double* hb[3] = { osf::kHalfBand0, osf::kHalfBand1, osf::kHalfBand2 };
         for (int k = 0; k < 3; ++k)
         {
-            c.up[k].setTaps (hb[k], osf::kHalfBandTaps[k]);
-            c.dn[k].setTaps (hb[k], osf::kHalfBandTaps[k]);
+            c.up[k].setTaps (hb[k], osf::kHalfBandTaps[k], maxBlock << k);
+            c.dn[k].setTaps (hb[k], osf::kHalfBandTaps[k], maxBlock << k);
         }
         c.pad.setLength (padInner);
         c.padOut.setLength (std::max (0, rest));
@@ -330,40 +334,50 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
             s.light += aEl * (sc * sc - s.light);
             lightAcc[c] += std::max (0.0, s.lightLp.processD (s.light));
 
-            // GAIN pot, 12AX7 / 12BH7 amplifier with overall feedback: nearly linear, a little second
-            // harmonic, a soft limit near +20 dBu
-            const float w = (float) (vo * ampGain[c] * invClip);
-            double y;
-            if (ampStages > 0)
-            {
-                // up through the stages, the curve at the top rate, back down
-                const auto& curve = ampCurves[voice];
-                float buf[8], tmp[8];
-                int m = 1;
-                buf[0] = w;
-                for (int k = 0; k < ampStages; ++k)
-                {
-                    for (int j = 0; j < m; ++j) s.up[k].process (buf[j], tmp + 2 * j);   // in time order
-                    m *= 2;
-                    std::copy (tmp, tmp + m, buf);
-                }
-                for (int j = 0; j < m; ++j) buf[j] = s.pad.process (buf[j] + curve.process (buf[j], s.amp));
-                for (int k = ampStages - 1; k >= 0; --k)
-                {
-                    m /= 2;
-                    for (int j = 0; j < m; ++j) buf[j] = s.dn[k].process (buf[2 * j], buf[2 * j + 1]);
-                }
-                y = clip * (double) buf[0];
-            }
-            else
-                y = clip * (w + ampCurves[voice].process (w, s.amp));
-
-            // output transformer
-            y = s.outHp.process ((float) y);
-            s.outFlux = s.outFlux * fluxLeak + y * fluxStep;
-            y -= outSatV * s.outFlux * s.outFlux * s.outFlux;
-            io[c][i] = s.padOut.process (s.outLp.process ((float) y));
+            // GAIN pot into the 12AX7 / 12BH7 amplifier: the amplifier itself runs below, a block at a time
+            s.w[(size_t) i] = (float) (vo * ampGain[c] * invClip);
         }
+    }
+
+    // the amplifier with overall feedback: nearly linear, a little second harmonic, a soft limit near
+    // +20 dBu. Up through the stages, the curve at the top rate, back down.
+    for (int c = 0; c < numCh; ++c)
+    {
+        auto& s = ch[c];
+        float* y = io[c];
+        const auto& curve = ampCurves[voice];
+        if (ampStages > 0)
+        {
+            const float* src = s.w.data();
+            int m = n;
+            for (int k = 0; k < ampStages; ++k)
+            {
+                s.up[k].process (src, m, s.stage[k].data());
+                src = s.stage[k].data();
+                m *= 2;
+            }
+            float* top = s.stage[ampStages - 1].data();
+            for (int j = 0; j < m; ++j) top[j] = top[j] + curve.process (top[j], s.amp);
+            s.pad.process (top, m);
+            for (int k = ampStages - 1; k >= 0; --k)
+            {
+                m /= 2;
+                s.dn[k].process (s.stage[k].data(), m, k == 0 ? y : s.stage[k - 1].data());
+            }
+        }
+        else
+            for (int i = 0; i < n; ++i) y[i] = s.w[(size_t) i] + curve.process (s.w[(size_t) i], s.amp);
+
+        // output transformer
+        for (int i = 0; i < n; ++i)
+        {
+            double v = s.outHp.process ((float) (clip * y[i]));
+            s.outFlux = s.outFlux * fluxLeak + v * fluxStep;
+            v -= outSatV * s.outFlux * s.outFlux * s.outFlux;
+            y[i] = (float) v;
+        }
+        s.outLp.process (y, n);
+        s.padOut.process (y, n);
     }
     for (int c = 0; c < numCh; ++c)
         grDb[c] = std::max (0.0f, gainToDb ((float) (nominalOut[c] / std::max (gOut[c], 1.0e-9))));

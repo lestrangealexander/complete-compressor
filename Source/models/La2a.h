@@ -106,12 +106,14 @@ private:
     struct Chan
     {
         OnePole inHp, outHp, hpSc1, hpSc2, hf;
-        Fir outLp;
+        BlockFirFilter outLp;
         // the amplifier's clipping runs 4x or 8x faster again (two or three half-band stages), so a GAIN
-        // driven into clipping stays clean; pad makes the stages' delay a whole number of samples
-        UpStage up[3];
-        DownStage dn[3];
+        // driven into clipping stays clean; pad makes the stages' delay a whole number of samples. These
+        // run a block at a time.
+        BlockUp up[3];
+        BlockDown dn[3];
         Delay pad, padOut;
+        std::vector<float> w, stage[3];   // the amplifier's input, then each stage's faster signal
         double inFlux = 0.0, outFlux = 0.0, light = 0.0;
         Biquad lightLp;   // the panel and cell can't follow audio-rate flicker: keeps it out of the control rate
         AdaaCurve::State amp, drv;
@@ -129,7 +131,7 @@ private:
     int voice = 0;
     bool tuningLocked = false;
     double rate = 96000.0;
-    int ctrlEvery = 4, factor = 2, quality = 1;
+    int ctrlEvery = 4, factor = 2, quality = 1, maxBlock = 1024;
     std::vector<float> outTaps[2];   // each voice's output roll-off, designed in prepare
     double lightAcc[2] = {};         // the light summed over a control step: the cell sees its average
     int ampStages = 2;      // the amplifier's own extra oversampling: 0, 2 (4x) or 3 (8x) half-band stages
