@@ -4,12 +4,15 @@
 Targets: the hand-drawn 'LA-3A typical GR curves' in the UREI manual (3/2/71; 50 dB position, COMPRESS and
 LIMIT), read as gain reduction against input level (dBm = dBu here). PEAK REDUCTION fully up (the
 manual's -30 dBm threshold of limiting at the 50 dB position). Runs diag/la3a_static (a 1 kHz tone held for
-4 s, the output over its last 0.5 s)."""
+4 s, the output over its last 0.5 s), built from Tools/la3a/la3a_static.cpp:
+
+  g++ -std=c++20 -O3 -o build_cli/la3a_static Tools/la3a/la3a_static.cpp Source/models/La3a.cpp
+  python3 Tools/la3a/fit_static.py build_cli/la3a_static"""
 import subprocess, sys
 import numpy as np
 from scipy.optimize import minimize
 
-EXE = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/diag/la3a_static'
+EXE = sys.argv[1] if len(sys.argv) > 1 else 'build_cli/la3a_static'
 # R3 is marked 1.3k NOM on the drawing (selected on test): fitted within 0.3-4k
 IDX = {'scGainDb': 32, 'drvClipV': 33, 'rLimit': 17}
 # the driver's swing is set by the attack (Tools/la3a/NOTES.md): 145 V at the panel; fixed here
