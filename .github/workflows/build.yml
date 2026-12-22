@@ -15,7 +15,9 @@ concurrency:
 
 jobs:
   mac:
-    runs-on: macos-latest
+    # Intel runner: GitHub's Apple Silicon pool has been dropping queued jobs ("not acquired by a hosted
+    # runner"); the build is universal either way (arm64 cross-compiled), and auval tests the x86_64 slice
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +62,7 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          cmake -B build-snap -DCMAKE_BUILD_TYPE=Release -DCC_BUILD_TOOLS=ON -DCMAKE_OSX_ARCHITECTURES=arm64 \
+          cmake -B build-snap -DCMAKE_BUILD_TYPE=Release -DCC_BUILD_TOOLS=ON -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
                 -DCC_JUCE_PATH="$PWD/build/_deps/juce-src" > snapshot-configure.log 2>&1
           cmake --build build-snap --target CCSnapshot -j 4 2>&1 | tee snapshot-build.log | tail -5
           "build-snap/CCSnapshot_artefacts/Release/CCSnapshot" "$PWD/snap" 2>&1 | tee mac-snapshot.log
