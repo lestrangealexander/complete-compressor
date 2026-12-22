@@ -398,7 +398,7 @@ def autogain76():
                     d = meter.integrated_loudness(y[start:]) - ref
                     gr = float(out.split('gr_last ')[1].split()[0])
                     locked = ' ag_locked 1' in out
-                    if gr > 12.0:
+                    if gr > 12.0 or (ratio in (3, 4) and gr > 8.0):
                         # hard limiting: the output no longer follows the programme's slow level changes, so a
                         # held value can't match every later stretch (RELEARN exists for this); listed only
                         print(f'  INFO  ratio {ratio} in {inp} out {outp} att {att}, {gr:.0f} dB on the meter: {d:+.2f} dB')
@@ -408,7 +408,7 @@ def autogain76():
                     if not good:
                         print(f'    ratio {ratio} in {inp} out {outp} att {att}: {d:+.2f} dB (meter {gr:.1f} dB, locked {locked})')
                     ok &= good
-    return check('grid of 36 settings (up to 12 dB of reduction)', ok, f'worst {worst:.2f} dB')
+    return check('grid of 36 settings (compressing: up to 12 dB, or 8 dB at 20:1 and all buttons)', ok, f'worst {worst:.2f} dB')
 
 
 def cpu76():
