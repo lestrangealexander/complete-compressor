@@ -16,9 +16,13 @@ concurrency:
 jobs:
   mac:
     # The build is universal either way (one architecture cross-compiled); auval tests the runner's own slice.
-    # GitHub's macOS pools have each dropped queued jobs ("not acquired by a hosted runner") at times: if this
-    # one does, try another of macos-15-intel, macos-15 or macos-26 (Apple Silicon)
-    runs-on: macos-15-intel
+    # GitHub's macOS pools have each been dropping queued jobs ("not acquired by a hosted runner, capacity
+    # constraints"), so the same build is asked of three pools at once and the release takes whichever finishes
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -78,7 +82,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mac
+          name: mac-${{ matrix.os }}
           path: out/
 
       - name: Publish logs on failure
@@ -87,10 +91,10 @@ jobs:
           mkdir -p /tmp/logs && cp *.log /tmp/logs/ 2>/dev/null || true
           echo "${GITHUB_SHA}" > /tmp/logs/COMMIT
           cd /tmp/logs
-          git init -q && git checkout -q -b build-logs-mac
+          git init -q && git checkout -q -b build-logs-${{ matrix.os }}
           git add -A
-          git -c user.name="build bot" -c user.email="build-bot@users.noreply.github.com" commit -q -m "mac build logs for ${GITHUB_SHA}"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" build-logs-mac
+          git -c user.name="build bot" -c user.email="build-bot@users.noreply.github.com" commit -q -m "mac build logs for ${GITHUB_SHA} (${{ matrix.os }})"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" build-logs-${{ matrix.os }}
 
   windows:
     runs-on: windows-latest
@@ -208,6 +212,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: art
+
+      - name: One Mac build for the release (whichever pool finished)
+        run: |
+          mkdir -p art/mac
+          f=$(ls art/mac-*/CompleteCompressor-*-mac.zip 2>/dev/null | head -1)
+          if [ -n "$f" ]; then cp "$f" art/mac/; echo "Mac build from $f"; else echo "no Mac build"; fi
 
       - name: Publish the builds to the 'builds' branch
         run: |
