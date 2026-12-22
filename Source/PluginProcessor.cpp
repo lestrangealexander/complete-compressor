@@ -6,6 +6,8 @@
 #include "models/M1176.h"
 #include "models/La3a.h"
 #include "models/Tg.h"
+#include "models/M670.h"
+#include "models/N33609.h"
 
 juce::String ParamIDs::slotParam (int slot, const char* model, const char* control, int channel)
 {
@@ -57,6 +59,16 @@ juce::String tgTimeText (int pos, float ms)
     const juce::String t = ms < 1000.0f ? juce::String (juce::roundToInt (ms)) + " ms"
                                         : juce::String (cs / 100) + (cs % 100 == 0 ? juce::String() : "." + (cs % 10 == 0 ? juce::String ((cs % 100) / 10) : juce::String (cs % 100).paddedLeft ('0', 2))) + " s";
     return juce::String (pos) + juce::String::fromUTF8 (" \xc2\xb7 ") + t;
+}
+
+/** A 670 TIME CONSTANT position: its number, attack and release (positions 5 and 6: fast / slow). */
+juce::String m670TimeText (int pos)
+{
+    pos = juce::jlimit (1, cc::m670::kTimeSteps, pos);
+    auto secs = [] (float s) { return (s < 1.0f ? juce::String (s, 1) : juce::String (juce::roundToInt (s))) + " s"; };
+    juce::String r = secs (cc::m670::kReleaseS[pos - 1]);
+    if (cc::m670::kReleaseSlowS[pos - 1] > 0.0f) r += "/" + juce::String (juce::roundToInt (cc::m670::kReleaseSlowS[pos - 1]));
+    return juce::String (pos) + juce::String::fromUTF8 (" \xc2\xb7 ") + juce::String (cc::m670::kAttackMs[pos - 1], 1) + " ms / " + r;
 }
 
 /** The R86 trim as the resistance it sets, or NULL at the distortion null. */
@@ -263,6 +275,114 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::slotParam (s, "tg", "high"), 1 },
                                                             String (s == 0 ? "A " : "B ") + "TG Input Gain", StringArray { "Low", "High" }, 0));
 
+        // the 670: INPUT GAIN (the bridged-T, 1 dB steps), THRESHOLD (continuous) and TIME CONSTANT per channel;
+        // the DC THRESHOLD (a screwdriver adjustment inside, one per channel on the unit) once per unit here
+        for (int c = 0; c < 2; ++c)
+        {
+            const auto prefixF = String (s == 0 ? "A " : "B ") + "670 ";
+            const auto suffix = c == 0 ? String() : String (" Ch 2");
+            auto id = [&] (const char* control) { return ParameterID { ParamIDs::slotParam (s, "670", control, c), 1 }; };
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("in"), prefixF + "Input Gain" + suffix, 1, cc::m670::kInputSteps, (int) cc::m670::defaults()[cc::m670::Input], AudioParameterIntAttributes()
+                    .withStringFromValueFunction ([] (int v, int)
+                    {
+                        const int db = (int) cc::m670::inputDb (v);
+                        return db == 0 ? String ("0 dB") : String::fromUTF8 ("\xe2\x88\x92") + String (-db) + " dB";
+                    })
+                    .withValueFromStringFunction ([] (const String& t)
+                    {
+                        // a level in dB (as attenuation: -7 or 7), or the position
+                        const float v = cc::parseTypedValue (t, false, {}).value_or (-10.0f);
+                        if (t.containsIgnoreCase ("db") || v <= 0.0f) return juce::jlimit (1, cc::m670::kInputSteps, cc::m670::kInputSteps - (int) std::lround (std::abs (v)));
+                        return juce::jlimit (1, cc::m670::kInputSteps, (int) std::lround (v));
+                    })));
+            layout.add (std::make_unique<AudioParameterFloat> (
+                id ("thr"), prefixF + "Threshold" + suffix, NormalisableRange<float> { 0.0f, 10.0f, 0.01f }, cc::m670::defaults()[cc::m670::Threshold],
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int) { return String (v, 1); })
+                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (0.0f, 10.0f, cc::parseTypedValue (t, false, {}).value_or (5.0f)); })));
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("tc"), prefixF + "Time Constant" + suffix, 1, cc::m670::kTimeSteps, (int) cc::m670::defaults()[cc::m670::TimeConst], AudioParameterIntAttributes()
+                    .withStringFromValueFunction ([] (int v, int) { return m670TimeText (v); })
+                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (1, cc::m670::kTimeSteps, (int) std::lround (cc::parseTypedValue (t, false, {}).value_or (3.0f))); })));
+        }
+        // the 33609: every control per channel, all stepped as the unit's switches are
+        for (int c = 0; c < 2; ++c)
+        {
+            const auto prefixN = String (s == 0 ? "A " : "B ") + "33609 ";
+            const auto suffix = c == 0 ? String() : String (" Ch 2");
+            auto id = [&] (const char* control) { return ParameterID { ParamIDs::slotParam (s, "33609", control, c), 1 }; };
+            const auto d = cc::n33609::defaults();
+            auto recText = [] (bool limiter)
+            {
+                return [limiter] (int v, int)
+                {
+                    v = juce::jlimit (1, cc::n33609::kRecoverySteps, v);
+                    if (v > 4) return String (v == 5 ? "A1" : "A2");
+                    return String (juce::roundToInt (limiter ? cc::n33609::kLimRecoveryMs[v - 1] : cc::n33609::kCompRecoveryMs[v - 1])) + " ms";
+                };
+            };
+            auto recParse = [] (bool limiter)
+            {
+                return [limiter] (const String& t)
+                {
+                    if (t.trim().startsWithIgnoreCase ("a")) return t.containsChar ('2') ? 6 : 5;
+                    const float ms = cc::parseTypedValue (t, false, {}).value_or (100.0f);
+                    int best = 1;
+                    for (int k = 1; k <= 4; ++k)
+                    {
+                        const float r = limiter ? cc::n33609::kLimRecoveryMs[k - 1] : cc::n33609::kCompRecoveryMs[k - 1];
+                        const float b = limiter ? cc::n33609::kLimRecoveryMs[best - 1] : cc::n33609::kCompRecoveryMs[best - 1];
+                        if (std::abs (r - ms) < std::abs (b - ms)) best = k;
+                    }
+                    return best;
+                };
+            };
+            auto dbText = [] (float db, bool unit)
+            {
+                const String num = String (std::abs (db), std::abs (db - std::round (db)) < 0.01f ? 0 : 1);
+                return (db > 0.005f ? "+" : (db < -0.005f ? String::fromUTF8 ("\xe2\x88\x92") : String())) + num + (unit ? " dBu" : " dB");
+            };
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("lthr"), prefixN + "Limit Threshold" + suffix, 1, cc::n33609::kLimThresholdSteps, (int) d[cc::n33609::LimThreshold], AudioParameterIntAttributes()
+                    .withStringFromValueFunction ([dbText] (int v, int) { return dbText (cc::n33609::limThresholdDbu (v), true); })
+                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (1, cc::n33609::kLimThresholdSteps, 1 + (int) std::lround (2.0f * (cc::parseTypedValue (t, false, {}).value_or (12.0f) - 4.0f))); })));
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("lrec"), prefixN + "Limit Recovery" + suffix, 1, cc::n33609::kRecoverySteps, (int) d[cc::n33609::LimRecovery], AudioParameterIntAttributes()
+                    .withStringFromValueFunction (recText (true)).withValueFromStringFunction (recParse (true))));
+            layout.add (std::make_unique<AudioParameterBool> (id ("lfast"), prefixN + "Limit Attack Fast" + suffix, d[cc::n33609::LimFast] > 0.5f));
+            layout.add (std::make_unique<AudioParameterBool> (id ("lim"), prefixN + "Limit In" + suffix, d[cc::n33609::LimIn] > 0.5f));
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("cthr"), prefixN + "Compress Threshold" + suffix, 1, cc::n33609::kCompThresholdSteps, (int) d[cc::n33609::CompThreshold], AudioParameterIntAttributes()
+                    .withStringFromValueFunction ([dbText] (int v, int) { return dbText (cc::n33609::compThresholdDbu (v), true); })
+                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (1, cc::n33609::kCompThresholdSteps, 1 + (int) std::lround ((cc::parseTypedValue (t, false, {}).value_or (-2.0f) + 20.0f) / 2.0f)); })));
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("ratio"), prefixN + "Ratio" + suffix, 1, cc::n33609::kRatioSteps, (int) d[cc::n33609::CompRatio], AudioParameterIntAttributes()
+                    .withStringFromValueFunction ([] (int v, int) { const float r = cc::n33609::kRatio[juce::jlimit (1, cc::n33609::kRatioSteps, v) - 1]; return String (r, r < 1.9f ? 1 : 0) + ":1"; })
+                    .withValueFromStringFunction ([] (const String& t)
+                    {
+                        const float r = cc::parseTypedValue (t, false, {}).value_or (2.0f);
+                        int best = 1;
+                        for (int k = 1; k <= cc::n33609::kRatioSteps; ++k)
+                            if (std::abs (cc::n33609::kRatio[k - 1] - r) < std::abs (cc::n33609::kRatio[best - 1] - r)) best = k;
+                        return best;
+                    })));
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("crec"), prefixN + "Compress Recovery" + suffix, 1, cc::n33609::kRecoverySteps, (int) d[cc::n33609::CompRecovery], AudioParameterIntAttributes()
+                    .withStringFromValueFunction (recText (false)).withValueFromStringFunction (recParse (false))));
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("gain"), prefixN + "Gain Make-Up" + suffix, 0, cc::n33609::kGainSteps - 1, (int) d[cc::n33609::CompGain], AudioParameterIntAttributes()
+                    .withStringFromValueFunction ([dbText] (int v, int) { return dbText (2.0f * (float) v, false); })
+                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (0, cc::n33609::kGainSteps - 1, (int) std::lround (cc::parseTypedValue (t, false, {}).value_or (0.0f) / 2.0f)); })));
+            layout.add (std::make_unique<AudioParameterBool> (id ("comp"), prefixN + "Compress In" + suffix, d[cc::n33609::CompIn] > 0.5f));
+        }
+        layout.add (std::make_unique<AudioParameterFloat> (
+            ParameterID { ParamIDs::slotParam (s, "670", "dc"), 1 }, String (s == 0 ? "A " : "B ") + "670 DC Threshold",
+            NormalisableRange<float> { 0.0f, 10.0f, 0.01f }, cc::m670::kFactoryDc,
+            AudioParameterFloatAttributes()
+                .withStringFromValueFunction ([] (float v, int) { return String (v, 1); })
+                .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (0.0f, 10.0f, cc::parseTypedValue (t, false, {}).value_or (cc::m670::kFactoryDc)); })));
+
         const auto prefix = String (s == 0 ? "A " : "B ") + "LA2A ";
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::slotParam (s, "la2a", "voice"), 1 }, prefix + "Voice",
                                                             StringArray { "Vintage", "Reissue" }, 0));
@@ -360,6 +480,13 @@ CompleteCompressorProcessor::CompleteCompressorProcessor()
             for (int i = 0; i < 6; ++i)
                 raw.tg[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "tg", ParamIDs::tgChannelControls[i], c));
         raw.tgUnit[s][0] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "tg", ParamIDs::tgUnitControls[0]));
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 3; ++i)
+                raw.m670[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "670", ParamIDs::m670ChannelControls[i], c));
+        raw.m670Unit[s][0] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "670", ParamIDs::m670UnitControls[0]));
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 9; ++i)
+                raw.n33609[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "33609", ParamIDs::n33609Controls[i], c));
     }
     bypassParam = apvts.getParameter (ParamIDs::bypass);
     setLatencySamples (cc::Engine::latencySamples());
@@ -451,6 +578,24 @@ cc::EngineParams CompleteCompressorProcessor::readParams() const
             v[cc::tg::Thd] = raw.tg[s][src][5]->load();
             v[cc::tg::InputGain] = raw.tgUnit[s][0]->load();
         }
+        auto& sf = p.slotParams[s][(int) cc::ModelId::M670];
+        for (int c = 0; c < 2; ++c)
+        {
+            const int src = linked ? 0 : c;
+            auto& v = sf.ch[c];
+            v[cc::m670::Input] = raw.m670[s][src][0]->load();
+            v[cc::m670::Threshold] = raw.m670[s][src][1]->load();
+            v[cc::m670::TimeConst] = raw.m670[s][src][2]->load();
+            v[cc::m670::DcThreshold] = raw.m670Unit[s][0]->load();
+        }
+        auto& sn = p.slotParams[s][(int) cc::ModelId::N33609];
+        for (int c = 0; c < 2; ++c)
+        {
+            const int src = linked ? 0 : c;
+            auto& v = sn.ch[c];
+            // the controls' order matches the model's indices
+            for (int i = 0; i < 9; ++i) v[(size_t) i] = raw.n33609[s][src][i]->load();
+        }
     }
     p.quality = (int) std::lround (raw.quality->load());
     p.renderQuality = (int) std::lround (raw.renderQuality->load());
@@ -486,6 +631,8 @@ void CompleteCompressorProcessor::copyChannelOneToTwo()
         for (auto* id : ParamIDs::m1176Controls) copy (s, "1176", id);
         for (auto* id : ParamIDs::la3aChannelControls) copy (s, "la3a", id);
         for (auto* id : ParamIDs::tgChannelControls) copy (s, "tg", id);
+        for (auto* id : ParamIDs::m670ChannelControls) copy (s, "670", id);
+        for (auto* id : ParamIDs::n33609Controls) copy (s, "33609", id);
     }
 }
 

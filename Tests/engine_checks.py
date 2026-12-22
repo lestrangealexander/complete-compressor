@@ -5,6 +5,8 @@
   the 1176: [latency76] [null76] [alias76] [thd76] [clicks76] [autogain76] [cpu76] (or all76)
   the LA3A: [latency3a] [null3a] [fr3a] [thd3a] [alias3a] [clicks3a] [autogain3a] [cpu3a] (or all3a)
   the TG: [latencytg] [nulltg] [frtg] [thdtg] [statictg] [timetg] [aliastg] [clickstg] [autogaintg] [cputg] (or alltg)
+  the 670: [latencyfc] [nullfc] [frfc] [staticfc] [timefc] [aliasfc] [clicksfc] [autogainfc] [cpufc] (or allfc)
+  the 33609: [latencynv] [nullnv] [frnv] [staticnv] [thdnv] [aliasnv] [clicksnv] [autogainnv] [cpunv] (or allnv)
 
 Each check prints its numbers and PASS/FAIL against the spec's bar."""
 import os, subprocess, sys, tempfile
@@ -845,13 +847,278 @@ def cputg():
     return True
 
 
+# ---------------------------------------------------------------- the 670 and the 33609
+F6 = dict(a='670')
+N3 = dict(a='33609')
+
+
+def _latency_of(model, quiet, usMax=2.0):
+    ok = True
+    for fs in (44100, 48000, 96000):
+        n = int(fs * 0.25)
+        for q in (0, 1, 2):
+            x = np.zeros((n, 2)); x[n // 4, :] = 0.01
+            y, _ = render(x, fs, ag=0, quality=q, keeplatency=1, **quiet, **model)
+            H = np.fft.rfft(y[:, 0], 1 << 20); X = np.fft.rfft(x[:, 0], 1 << 20)
+            f = np.fft.rfftfreq(1 << 20, 1 / fs)
+            sel = (f > 200) & (f < 2000)
+            ph = np.unwrap(np.angle(H[sel] / X[sel]))
+            gd = -np.polyfit(2 * np.pi * f[sel], ph, 1)[0] * fs
+            k16 = np.argmin(np.abs(f - 16000))
+            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * LAT / fs)))
+            us = (gd - LAT) / fs * 1e6
+            ok &= check(f'{fs} Hz q{q}', -1.0 < us < usMax and abs(ph16) < 1.0, f'{gd:.3f} samples: {us:+.2f} us; phase at 16 kHz {ph16:+.2f} deg')
+    return ok
+
+
+def _null_of(model):
+    ok = True
+    rng = np.random.default_rng(3)
+    x = rng.normal(0, 0.2, (48000, 2)).astype(np.float32).astype(np.float64)
+    for kw in ({'mix': 0}, {'bypass': 1}):
+        y, _ = render(x, 48000, **kw, **model)
+        d = np.max(np.abs(y - x))
+        ok &= check(str(kw), d == 0.0, f'max |out - in| = {d:.3g}')
+    return ok
+
+
+def _fr_of(model, quiet, bands, bar):
+    fs = 48000
+    ref = None
+    ok = True
+    for f0 in (1000,) + tuple(f for f in (20, 30, 40, 50, 100, 5000, 10000, 15000, 20000)):
+        y, _ = render(_tone(fs, f0, -20, 3.0 if f0 < 50 else 2.0), fs, ag=0, **quiet, **model)
+        lv = _level_vu(y, fs, 1.5, 2.9) if f0 < 50 else _level_vu(y, fs, 1.0, 1.9)
+        if ref is None: ref = lv; continue
+        inside = bands[0] <= f0 <= bands[1]
+        good = abs(lv - ref) <= bar or not inside
+        ok &= good
+        print(f'    {f0:5d} Hz: {lv - ref:+.2f} dB{"" if inside else "  (outside the spec band)"}')
+    return check(f'within {bar} dB, {bands[0]} Hz - {bands[1]} Hz', ok, 'see above')
+
+
+def _alias_of(model, settings, label):
+    ok = True
+    bars = {0: -85.0, 1: -100.0, 2: -120.0}
+    for fs in (44100, 48000):
+        for q in (0, 1, 2):
+            worst = -999.0
+            for f0 in (4999, 9973, 14983):
+                for lvl, kw in settings:
+                    y, _ = render(_tone(fs, f0, lvl, 2.0), fs, ag=0, quality=q, **kw, **model)
+                    seg = y[fs // 2:fs // 2 + fs, 0]
+                    w = np.kaiser(len(seg), 30.0)
+                    S = np.abs(np.fft.rfft(seg * w)); f = np.fft.rfftfreq(len(seg), 1 / fs)
+                    S /= S.max()
+                    harm = np.zeros_like(f, dtype=bool)
+                    for k in range(1, 60):
+                        harm |= np.abs(f - k * f0) < 20
+                    harm |= (f < 25) | (f > 20000)
+                    worst = max(worst, 20 * np.log10(S[~harm].max() + 1e-20))
+            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', worst < bars[q], f'worst alias {worst:.1f} dB (bar {bars[q]:.0f}) {label}')
+    return ok
+
+
+def _clicks_of(model, changes, base):
+    fs = 48000
+    x2 = _tone(fs, 220, 2, 4.0)
+    x2[:, 1] *= 0.9
+    ok = True
+    for name, change in changes:
+        for ag in (1, 0):
+            if change == 'ag=0' and ag == 0: continue
+            y, _ = render(x2, fs, sched=f'2.0:{change}', ag=ag, **base, **model)
+            d2 = np.abs(np.diff(y[:, 0], 2))
+            steady = max(d2[int(1.0 * fs):int(1.9 * fs)].max(), d2[int(3.0 * fs):int(3.9 * fs)].max())
+            ratio = d2[int(1.95 * fs):int(2.6 * fs)].max() / max(steady, 1e-12)
+            ok &= check(f'{name} (AG {ag})', ratio < 4.0, f'{ratio:.2f}x')
+    return ok
+
+
+def _autogain_of(model, grid):
+    import pyloudnorm
+    fs = 48000
+    x = programme(fs, 36, 7)
+    meter = pyloudnorm.Meter(fs)
+    start = int(fs * 14)
+    ref = meter.integrated_loudness(x[start:])
+    ok = True
+    worst = 0.0
+    for kw in grid:
+        y, out = render(x, fs, ag=1, **kw, **model)
+        d = meter.integrated_loudness(y[start:]) - ref
+        gr = float(out.split('gr_last ')[1].split()[0])
+        worst = max(worst, abs(d))
+        good = abs(d) <= 0.2
+        if not good: print(f'    {kw}: {d:+.2f} dB (meter {gr:.1f} dB)')
+        ok &= good
+    return check(f'grid of {len(grid)} settings', ok, f'worst {worst:.2f} dB')
+
+
+def _cpu_of(args):
+    for q in (0, 1, 2):
+        out = subprocess.run([RENDER, '--cpu', 'seconds=10', f'quality={q}'] + args, capture_output=True, text=True, check=True).stdout
+        print('  INFO  ' + ['ECO', 'STD', 'HQ'][q] + ': ' + out.strip())
+    return True
+
+
+def _dbm_vu(dbm): return dbm - 4.0     # 0 VU = +4 dBu
+
+
+def latencyfc():
+    print('latency (670): no limiting (THRESHOLD 0): phase-linear but for C101 and T102\'s inductance, which are inside the')
+    print('  push-pull stage\'s solution (its distortion and thump depend on them): under 4 us of group delay at 200 Hz - 2 kHz')
+    return _latency_of(F6, dict(thr670=0), 4.0)
+
+
+def nullfc():
+    print('null (670): MIX 0 % and BYPASS are bit-exact copies of the delayed input')
+    return _null_of(F6)
+
+
+def frfc():
+    print('frequency response (670): no limiting, -20 VU in; Fairchild: 40 Hz - 15 kHz +-1 dB')
+    return _fr_of(F6, dict(thr670=0), (40, 15000), 1.0)
+
+
+def staticfc():
+    print('static (670): Fairchild\'s INPUT vs OUTPUT curve 3 (THRESHOLD full, factory DC THRESHOLD, unity gain): +-1.5 dB')
+    fs = 48000
+    ok = True
+    for dbm, target in ((0, 0.0), (5, 3.6), (10, 4.6), (15, 5.3), (20, 5.9), (25, 6.0)):
+        y, out = render(_tone(fs, 1000, _dbm_vu(dbm), 2.5), fs, ag=0, thr670=10, in670=11, tc670=3, **F6)
+        o = _level_vu(y, fs, 1.5, 2.4) + 4.0
+        ok &= check(f'in {dbm:+d} dBm', abs(o - target) <= 1.5, f'out {o:+.2f} dBm (manual {target:+.1f})')
+    return ok
+
+
+def timefc():
+    print('time (670): recovery from about 10 dB of limiting to within 1 dB, against the manual (0.3, 0.8, 2, 5 s): +-50 %')
+    fs = 48000
+    ok = True
+    for tc, spec in ((1, 0.3), (2, 0.8), (3, 2.0), (4, 5.0)):
+        n = int(fs * 12)
+        t = np.arange(n) / fs
+        a = np.where((t > 1.0) & (t < 2.0), vu_amp(_dbm_vu(17)), vu_amp(_dbm_vu(-10)))
+        x = a * np.sin(2 * np.pi * 1000 * t)
+        y, _ = render(np.stack([x, x], 1), fs, ag=0, thr670=10, in670=11, tc670=tc, **F6)
+        env = np.array([np.max(np.abs(y[k:k + 48, 0])) for k in range(0, n - 48, 48)])
+        tt = np.arange(len(env)) * 48 / fs
+        quiet = env[(tt > 0.5) & (tt < 0.95)].mean()
+        after = (tt > 2.0)
+        rec = tt[after][np.argmax(env[after] >= quiet * 10 ** (-1 / 20))] - 2.0
+        ok &= check(f'TIME CONSTANT {tc}', spec * 0.5 <= rec <= spec * 1.5, f'{rec:.2f} s (manual {spec} s)')
+    return ok
+
+
+def aliasfc():
+    print('alias (670): worst non-harmonic component re the tone, 3-15 dB of limiting')
+    return _alias_of(F6, ((0, dict(thr670=10)), (6, dict(thr670=10)), (6, dict(thr670=6, in670=15))), '')
+
+
+def clicksfc():
+    print('clicks (670): settings switched during a 220 Hz tone; the largest second difference stays under 4x its steady value')
+    return _clicks_of(F6, (('INPUT 11 -> 21', 'in670=21'), ('INPUT 11 -> 1', 'in670=1'), ('THRESHOLD 5 -> 10', 'thr670=10'),
+                           ('THRESHOLD 5 -> 0', 'thr670=0'), ('TIME CONSTANT 3 -> 1', 'tc670=1'), ('TIME CONSTANT 3 -> 6', 'tc670=6'),
+                           ('DC THRESHOLD -> 10', 'dc670=10'), ('slot A 670 -> LA2A', 'a=la2a'), ('quality STD -> HQ', 'quality=2'),
+                           ('STEREO LINK -> DUAL', 'stereo=1'), ('SC HPF off -> 200 Hz', 'schpf=200'), ('AG off', 'ag=0')), {})
+
+
+def autogainfc():
+    print('auto gain (670): integrated loudness after it settles, against the bypassed signal (bar 0.2 dB)')
+    grid = [dict(in670=i, thr670=t, tc670=c) for i in (11, 16, 21) for t in (3, 6, 10) for c in (1, 3, 6)]
+    return _autogain_of(F6, grid)
+
+
+def cpufc():
+    print('cpu (670): one stereo instance, 48 kHz, block 256')
+    return _cpu_of(['a=670', 'thr670=8'])
+
+
+def latencynv():
+    print('latency (33609): compressor and limiter out: the model is phase-linear')
+    return _latency_of(N3, dict(comp=0, lim=0))
+
+
+def nullnv():
+    print('null (33609): MIX 0 % and BYPASS are bit-exact copies of the delayed input')
+    return _null_of(N3)
+
+
+def frnv():
+    print('frequency response (33609): compressor and limiter out, -20 VU in; Neve: 20 Hz - 20 kHz +-0.5 dB')
+    return _fr_of(N3, dict(comp=0, lim=0), (20, 20000), 0.5)
+
+
+def staticnv():
+    print('static (33609): Neve\'s tests. RATIO: threshold -20 dBu, 100 ms, 0 -> +10 dBu in gives 6.5, 5, 3.5, 2.5, 1.5 dB more out')
+    print('  (+-1, +-1, +-1, +-0.5, +-0.5); LIMIT: +8 dBu threshold, +10 -> +20 dBu in moves the output 0.1 +-0.1 dB, +20 in gives +8 out')
+    fs = 48000
+    ok = True
+
+    def out_at(dbu, **kw):
+        y, _ = render(_tone(fs, 1000, _dbm_vu(dbu), 2.0), fs, ag=0, **kw, **N3)
+        return _level_vu(y, fs, 1.2, 1.9) + 4.0
+    for r, (spec, tol) in enumerate(((6.5, 1.0), (5.0, 1.0), (3.5, 1.0), (2.5, 0.5), (1.5, 0.5)), 1):
+        d = out_at(10, comp=1, lim=0, cthr=1, ratio=r, crec=1, gain=0) - out_at(0, comp=1, lim=0, cthr=1, ratio=r, crec=1, gain=0)
+        ok &= check(f'RATIO position {r}', abs(d - spec) <= tol, f'{d:.2f} dB more out (Neve {spec})')
+    o10 = out_at(10, comp=0, lim=1, lthr=9, lrec=1)
+    o20 = out_at(20, comp=0, lim=1, lthr=9, lrec=1)
+    ok &= check('limit ratio', abs(o20 - o10) <= 0.2, f'{o20 - o10:.2f} dB')
+    ok &= check('limit level', abs(o20 - 8.0) <= 0.5, f'{o20:+.2f} dBu at +20 in (THRESHOLD +8)')
+    return ok
+
+
+def thdnv():
+    print('distortion (33609), Neve\'s maxima: 0.075 % compressor and limiter out at +9 dBu; 0.2 % compressing 6:1, threshold')
+    print('  -18 dBu, make-up full; 0.45 % limiting, +22 dBu in (1 kHz)')
+    fs = 48000
+    ok = True
+    for name, dbu, kw, bar in (('both out, +9 dBu', 9, dict(comp=0, lim=0), 0.075),
+                               ('compressing 6:1', 0, dict(comp=1, lim=0, ratio=5, cthr=2, gain=10, crec=3), 0.2),
+                               ('limiting, +22 dBu in', 22, dict(comp=0, lim=1, lthr=9, lrec=4), 0.45)):
+        y, _ = render(_tone(fs, 1000, _dbm_vu(dbu), 3.0), fs, ag=0, **kw, **N3)
+        th, _ = _thd_of(y, fs, 1000)
+        ok &= check(name, th <= bar, f'THD {th:.3f} % (max {bar} %)')
+    return ok
+
+
+def aliasnv():
+    print('alias (33609): worst non-harmonic component re the tone; compressing and limiting')
+    return _alias_of(N3, ((0, dict(comp=1, lim=0, cthr=6, ratio=4)), (8, dict(comp=0, lim=1, lthr=9, lfast=1)),
+                          (6, dict(comp=1, lim=1, cthr=8, ratio=5, gain=6, lthr=13))), '')
+
+
+def clicksnv():
+    print('clicks (33609): settings switched during a 220 Hz tone; the largest second difference stays under 4x its steady value')
+    return _clicks_of(N3, (('COMPRESS out', 'comp=0'), ('LIMIT in', 'lim=1'), ('GAIN 0 -> 20', 'gain=10'), ('RATIO 2 -> 6', 'ratio=5'),
+                           ('THRESHOLD -2 -> -20', 'cthr=1'), ('RECOVERY A1 -> 100', 'crec=1'), ('slot A 33609 -> 670', 'a=670'),
+                           ('quality STD -> HQ', 'quality=2'), ('STEREO LINK -> DUAL', 'stereo=1'), ('SC HPF off -> 200 Hz', 'schpf=200'),
+                           ('AG off', 'ag=0')), {})
+
+
+def autogainnv():
+    print('auto gain (33609): integrated loudness after it settles, against the bypassed signal (bar 0.2 dB)')
+    grid = [dict(comp=1, lim=l, cthr=t, ratio=r, gain=g) for l in (0, 1) for t in (4, 10) for r in (2, 5) for g in (0, 6)]
+    return _autogain_of(N3, grid)
+
+
+def cpunv():
+    print('cpu (33609): one stereo instance, 48 kHz, block 256')
+    return _cpu_of(['a=33609', 'lim=1'])
+
+
 CHECKS = {'latency': latency, 'null': null, 'alias': alias, 'thd': thd, 'clicks': clicks, 'autogain': autogain,
           'latency76': latency76, 'null76': null76, 'alias76': alias76, 'thd76': thd76, 'clicks76': clicks76,
           'autogain76': autogain76, 'cpu76': cpu76,
           'latency3a': latency3a, 'null3a': null3a, 'fr3a': fr3a, 'thd3a': thd3a, 'alias3a': alias3a,
           'clicks3a': clicks3a, 'autogain3a': autogain3a, 'cpu3a': cpu3a,
           'latencytg': latencytg, 'nulltg': nulltg, 'frtg': frtg, 'thdtg': thdtg, 'statictg': statictg, 'timetg': timetg,
-          'aliastg': aliastg, 'clickstg': clickstg, 'autogaintg': autogaintg, 'cputg': cputg}
+          'aliastg': aliastg, 'clickstg': clickstg, 'autogaintg': autogaintg, 'cputg': cputg,
+          'latencyfc': latencyfc, 'nullfc': nullfc, 'frfc': frfc, 'staticfc': staticfc, 'timefc': timefc, 'aliasfc': aliasfc,
+          'clicksfc': clicksfc, 'autogainfc': autogainfc, 'cpufc': cpufc,
+          'latencynv': latencynv, 'nullnv': nullnv, 'frnv': frnv, 'staticnv': staticnv, 'thdnv': thdnv, 'aliasnv': aliasnv,
+          'clicksnv': clicksnv, 'autogainnv': autogainnv, 'cpunv': cpunv}
 
 if __name__ == '__main__':
     names = [a for a in sys.argv[1:] if a in CHECKS]
@@ -859,6 +1126,8 @@ if __name__ == '__main__':
     elif 'all76' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('76')]
     elif 'all3a' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('3a')]
     elif 'alltg' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('tg')]
+    elif 'allfc' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('fc')]
+    elif 'allnv' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('nv')]
     names = names or ['latency', 'null']
     allok = True
     for nm in names:

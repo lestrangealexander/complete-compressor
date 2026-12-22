@@ -4,6 +4,8 @@
 #include "../models/La3a.h"
 #include "../models/M1176.h"
 #include "../models/Tg.h"
+#include "../models/M670.h"
+#include "../models/N33609.h"
 
 namespace cc
 {
@@ -16,6 +18,8 @@ Engine::Engine()
         params.slotParams[s][(int) ModelId::M1176] = StereoParams::both (m1176::defaults());
         params.slotParams[s][(int) ModelId::LA3A] = StereoParams::both (la3a::defaults());
         params.slotParams[s][(int) ModelId::TG] = StereoParams::both (tg::defaults());
+        params.slotParams[s][(int) ModelId::M670] = StereoParams::both (m670::defaults());
+        params.slotParams[s][(int) ModelId::N33609] = StereoParams::both (n33609::defaults());
     }
 }
 
@@ -107,6 +111,12 @@ uint64_t Engine::dynamicsKey (const EngineParams& p) const noexcept
         if (m == ModelId::TG)
             for (const auto& v : p.slotParams[s][(int) m].ch)   // INPUT and OUTPUT too: INPUT drives the cell, OUTPUT the line amplifier
                 for (int k = 0; k < tg::NumParams; ++k) mix (v[(size_t) k]);
+        if (m == ModelId::M670)
+            for (const auto& v : p.slotParams[s][(int) m].ch)   // INPUT GAIN too: it sets how hard the grids swing
+                for (int k = 0; k < m670::NumParams; ++k) mix (v[(size_t) k]);
+        if (m == ModelId::N33609)
+            for (const auto& v : p.slotParams[s][(int) m].ch)   // GAIN MAKE-UP too: it drives the amplifier and the limiter
+                for (int k = 0; k < n33609::NumParams; ++k) mix (v[(size_t) k]);
     }
     mix (p.scHpfHz); mix (p.extKey ? 1.0 : 0.0); mix ((double) (int) p.stereo); mix (p.calibrationDbfs);
     return h;

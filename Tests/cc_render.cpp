@@ -3,12 +3,14 @@
 //   cc_render in.wav out.wav [key=value ...]      process a file
 //   cc_render --cpu [key=value ...]                time 20 s of stereo noise at 48 kHz (or rate=...)
 //
-// keys: a=la2a|1176|la3a|tg|off  la3a: pr gain mode range (0 = 30 dB, 1 = 50 dB) hf3 (0..100)
+// keys: a=la2a|1176|la3a|670|tg|33609|off  la3a: pr gain mode range (0 = 30 dB, 1 = 50 dB) hf3 (0..100)
 //         b=off|la2a|1176  pr gain mode voice hf (slot A's LA2A)  bpr bgain bmode (slot B's)
 //       1176: in76 out76 (dial dB)  att76 (0 = off, 1..7)  rel76 (1..7)  ratio76 (0..4: 4, 8, 12, 20, all)
 //             trim76 (R86, 0..1)  qbias76 (rest loss dB); b-prefixed for slot B
 //       tg: intg (1..21)  outtg (-10..10 dB)  atttg (1..11)  reltg (1..21)  modetg (0 COMP 1, 1 COMP 2, 2 LIMIT)
 //           thdtg (0/1)  hightg (0 LOW, 1 HIGH)
+//       670: in670 (1..21)  thr670 (0..10)  tc670 (1..6)  dc670 (0..10)
+//       33609: lthr (1..23)  lrec (1..6)  lfast  lim  cthr (1..16)  ratio (1..5)  crec (1..6)  gain (0..10)  comp
 //       quality=0|1|2  render=0|1  mix out ag delta bypass stereo=0|1|2  schpf  extkey  cal  block
 //       aghold=<dB>  (start auto gain locked at this residual)   gainsched=<sec>:<key>=<value> (change mid-file)
 #include "../Source/engine/Engine.h"
@@ -16,6 +18,8 @@
 #include "../Source/models/La3a.h"
 #include "../Source/models/M1176.h"
 #include "../Source/models/Tg.h"
+#include "../Source/models/M670.h"
+#include "../Source/models/N33609.h"
 #include "WavIO.h"
 
 #include <atomic>
@@ -140,6 +144,25 @@ EngineParams paramsFrom (const std::map<std::string, std::string>& kv)
             v[tg::Thd] = get ("thdtg", v[tg::Thd]);
             v[tg::InputGain] = (float) num (kv, pre + "hightg", 0.0);
         }
+        for (int c = 0; c < 2; ++c)
+        {
+            const std::string pre = s == 0 ? "" : "b";
+            auto get = [&] (const char* k, double def)
+            {
+                const auto k2 = pre + k + "2";
+                return (float) (c == 1 && kv.count (k2) ? num (kv, k2, def) : num (kv, pre + k, def));
+            };
+            auto& vf = p.slotParams[s][(int) ModelId::M670].ch[c];
+            vf = m670::defaults();
+            vf[m670::Input] = get ("in670", vf[m670::Input]);
+            vf[m670::Threshold] = get ("thr670", vf[m670::Threshold]);
+            vf[m670::TimeConst] = get ("tc670", vf[m670::TimeConst]);
+            vf[m670::DcThreshold] = (float) num (kv, pre + "dc670", vf[m670::DcThreshold]);
+            auto& vn = p.slotParams[s][(int) ModelId::N33609].ch[c];
+            vn = n33609::defaults();
+            const char* keys[n33609::NumParams] = { "lthr", "lrec", "lfast", "lim", "cthr", "ratio", "crec", "gain", "comp" };
+            for (int k = 0; k < n33609::NumParams; ++k) vn[(size_t) k] = get (keys[k], vn[(size_t) k]);
+        }
     }
     p.quality = (int) num (kv, "quality", 1);
     p.renderQuality = (int) num (kv, "quality", 1);
@@ -218,6 +241,16 @@ int main (int argc, char** argv)
                 for (auto& sp : p.slotParams[0][(int) ModelId::TG].ch) { sp[tg::Mode] = 2.0f - sp[tg::Mode]; sp[tg::Thd] = 1.0f - sp[tg::Thd]; sp[tg::Input] = 21.0f; sp[tg::InputGain] = 1.0f - sp[tg::InputGain]; }
                 run (60);
                 p.slotModel[1] = ModelId::TG; p.scHpfHz = 90.0f; run (60);
+                p.scHpfHz = 0.0f;
+                p.slotModel[0] = ModelId::M670; run (60);
+                for (auto& sp : p.slotParams[0][(int) ModelId::M670].ch) { sp[m670::TimeConst] = 7.0f - sp[m670::TimeConst]; sp[m670::Input] = 21.0f; sp[m670::Threshold] = 10.0f; }
+                run (60);
+                p.slotModel[1] = ModelId::M670; p.scHpfHz = 90.0f; run (60);
+                p.scHpfHz = 0.0f;
+                p.slotModel[0] = ModelId::N33609; run (60);
+                for (auto& sp : p.slotParams[0][(int) ModelId::N33609].ch) { sp[n33609::LimIn] = 1.0f - sp[n33609::LimIn]; sp[n33609::CompRecovery] = 7.0f - sp[n33609::CompRecovery]; sp[n33609::CompGain] = 10.0f; }
+                run (60);
+                p.slotModel[1] = ModelId::N33609; p.scHpfHz = 90.0f; run (60);
                 p.scHpfHz = 0.0f;
                 p.slotModel[0] = ModelId::LA2A; p.slotModel[1] = ModelId::Off; run (60);
                 p.stereo = StereoMode::MidSide; run (60);

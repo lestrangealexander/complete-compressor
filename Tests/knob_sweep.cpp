@@ -7,12 +7,15 @@
 //   controls: la2a: pr gain mode voice hf      1176: in out att rel ratio trim qbias
 //             la3a: pr gain mode range hf
 //             tg: in out att rel mode thd high
+//             670: in thr tc dc      33609: lthr lrec lfast lim cthr ratio crec gain comp
 //             any:  schpf mix out
 #include "../Source/engine/Engine.h"
 #include "../Source/models/La2a.h"
 #include "../Source/models/La3a.h"
 #include "../Source/models/M1176.h"
 #include "../Source/models/Tg.h"
+#include "../Source/models/M670.h"
+#include "../Source/models/N33609.h"
 
 #include <cmath>
 #include <cstdio>
@@ -31,6 +34,21 @@ Range rangeOf (const std::string& m, const std::string& k)
     if (k == "schpf") return { 0.0, 500.0 };
     if (k == "mix") return { 0.0, 100.0 };
     if (k == "out") return { -24.0, 24.0 };
+    if (m == "670")
+    {
+        if (k == "in") return { 1.0, 21.0 };
+        if (k == "tc") return { 1.0, 6.0 };
+        return { 0.0, 10.0 };
+    }
+    if (m == "33609")
+    {
+        if (k == "lthr") return { 1.0, 23.0 };
+        if (k == "cthr") return { 1.0, 16.0 };
+        if (k == "ratio") return { 1.0, 5.0 };
+        if (k == "lrec" || k == "crec") return { 1.0, 6.0 };
+        if (k == "gain") return { 0.0, 10.0 };
+        return { 0.0, 1.0 };
+    }
     if (m == "tg")
     {
         if (k == "in") return { 1.0, 21.0 };
@@ -58,6 +76,23 @@ void apply (EngineParams& p, const std::string& m, const std::string& k, double 
     if (k == "schpf") { p.scHpfHz = (float) v; return; }
     if (k == "mix") { p.mixPct = (float) v; return; }
     if (k == "out") { p.outputDb = (float) v; return; }
+    if (m == "670")
+    {
+        for (auto& ch : p.slotParams[0][(int) ModelId::M670].ch)
+        {
+            const int idx = k == "in" ? m670::Input : k == "thr" ? m670::Threshold : k == "tc" ? m670::TimeConst : m670::DcThreshold;
+            ch[(size_t) idx] = (float) (k == "in" || k == "tc" ? std::round (v) : v);
+        }
+        return;
+    }
+    if (m == "33609")
+    {
+        const char* keys[n33609::NumParams] = { "lthr", "lrec", "lfast", "lim", "cthr", "ratio", "crec", "gain", "comp" };
+        for (auto& ch : p.slotParams[0][(int) ModelId::N33609].ch)
+            for (int i = 0; i < n33609::NumParams; ++i)
+                if (k == keys[i]) ch[(size_t) i] = (float) std::round (v);   // every 33609 control is stepped
+        return;
+    }
     for (auto& ch : p.slotParams[0][(int) (m == "la2a" ? ModelId::LA2A : m == "la3a" ? ModelId::LA3A : m == "tg" ? ModelId::TG : ModelId::M1176)].ch)
     {
         if (m == "tg")
@@ -115,12 +150,16 @@ int main (int argc, char** argv)
     const size_t frames = prog.size() / 2;
 
     EngineParams p;
-    p.slotModel[0] = model == "la2a" ? ModelId::LA2A : model == "la3a" ? ModelId::LA3A : model == "tg" ? ModelId::TG : ModelId::M1176;
+    p.slotModel[0] = model == "la2a" ? ModelId::LA2A : model == "la3a" ? ModelId::LA3A : model == "tg" ? ModelId::TG
+                   : model == "670" ? ModelId::M670 : model == "33609" ? ModelId::N33609 : ModelId::M1176;
     p.slotModel[1] = ModelId::Off;
     p.slotParams[0][(int) ModelId::LA2A] = StereoParams::both (la2a::defaults());
     p.slotParams[0][(int) ModelId::M1176] = StereoParams::both (m1176::defaults());
     p.slotParams[0][(int) ModelId::LA3A] = StereoParams::both (la3a::defaults());
     p.slotParams[0][(int) ModelId::TG] = StereoParams::both (tg::defaults());
+    p.slotParams[0][(int) ModelId::M670] = StereoParams::both (m670::defaults());
+    p.slotParams[0][(int) ModelId::N33609] = StereoParams::both (n33609::defaults());
+    if (model == "33609") for (auto& ch : p.slotParams[0][(int) ModelId::N33609].ch) ch[n33609::LimIn] = 1.0f;   // both sections working
     p.autoGain = ag;
     p.quality = p.renderQuality = quality;
     if (const char* sm = std::getenv ("STEREO")) p.stereo = (StereoMode) std::atoi (sm);   // 0 linked, 1 dual, 2 M/S

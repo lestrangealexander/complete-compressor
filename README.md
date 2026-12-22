@@ -1,15 +1,66 @@
 # Complete Compressor
 
-Sound Aquarium Recording. Five circuit-modelled hardware compressors in one plugin, in two chainable
-slots: 1176 (Blackface LN), LA2A, LA3A, 670 and TG (the Chandler TG12413 Zener Limiter). Every model
-follows its real circuit stage by stage, is oversampled with linear-phase filters at a constant latency,
-and is tuned to measurements of the hardware.
+Sound Aquarium Recording. Six circuit-modelled hardware compressors in one plugin, in two chainable
+slots: 1176 (Blackface LN), LA2A, LA3A, 670 (Fairchild), TG (the Chandler TG12413 Zener Limiter) and 33609
+(Neve, the original "metal knob" unit). Every model follows its real circuit stage by stage, is oversampled
+with linear-phase filters at a constant latency, and is tuned to measurements and published figures of the
+hardware.
 
-**Status: phase 4.** The plugin shell, the LA2A, the 1176, the LA3A and the TG are built. The 670 and the Neve
-33609 are greyed out on the faceplate until their phases arrive. The LA2A is fitted to recordings of
-a real Teletronix LA-2A (the SignalTrain data set, below); its vintage voice is the default and the
-reissue voice is in the advanced panel. The 1176 is derived from UREI's Rev D schematic, checked stage
-by stage against a circuit simulation and tuned to published measurements of a vintage Blackface.
+**Status: v1.0, ready for testing.** All six units are built. The LA2A is fitted to recordings of a real
+Teletronix LA-2A (the SignalTrain data set, below); its vintage voice is the default and the reissue voice is
+in the advanced panel. The 1176 is derived from UREI's Rev D schematic, checked stage by stage against a
+circuit simulation and tuned to published measurements of a vintage Blackface. The 670 and the 33609 are
+calibrated to Fairchild's and Neve's own published curves and specifications (below).
+
+### What the 670 models (v1.0)
+
+The Fairchild 670 from Fairchild's 1959 manual and schematic (A-96039), Raffensperger's DAFx-12 paper on it,
+the JJ 6386's published curves, and the transformers' known types. Everything in the signal path except phase:
+
+- **The push-pull variable-mu stage, solved as a circuit**: INPUT GAIN (the 600 ohm bridged-T, 1 dB steps)
+  into T101, eight 6386 sections in push-pull (four per side) biased at -7.2 V through T101's centre tap, which
+  also carries the control voltage; each side's cathodes through 680 ohm and the balance network, C101 (4 uF)
+  between them; T102 (a Triad HS-52, 20k : 600) into a bridging load. The plate-to-plate voltage and the cathodes
+  are solved together every sample, so the gain, the distortion and how they change with the control voltage all
+  come from the tubes themselves. The 6386 is a remote-cutoff ("exponential") triode, modelled as parallel
+  triodes of different amplification factor, fitted to its plate curves *and* to Fairchild's graph of IM
+  distortion against limiting at seven output levels: mostly odd harmonics, rising steeply past about 12 dB of
+  limiting, as Fairchild drew. A 0.4 % difference between the sides leaves a trace of 2nd harmonic and of control
+  thump. Grid current near clipping (about +27 dBm out, Fairchild's figure); transformer saturation and hysteresis.
+- **The sidechain as Fairchild built it**: fed from the output (a feedback limiter), THRESHOLD (R115, with R113's
+  tap: the first half of the turn covers a quarter of the range), the 12AX7 pair biased past cutoff by the DC
+  THRESHOLD (in ADV, factory setting by default), the 12BH7 and 6973 driver into T104, the germanium bridge, and
+  the TIME CONSTANT network with every value (positions 5 and 6 charge a second, slower path only when limiting
+  goes on). Fitted to the manual's INPUT vs OUTPUT curves 2 to 5; the factory setting lands within 0.7 dB of
+  curve 3.
+- Recovery from 10 dB to within 1 dB: 0.2, 0.6, 1.8 and 3.5 s at positions 1 to 4 (Fairchild: 0.3, 0.8, 2, 5).
+  Response 40 Hz -0.4 dB, 15 kHz -0.85 dB (Fairchild: 40 Hz to 15 kHz ±1 dB). Unity gain at INPUT -10 dB.
+  M/S reads LAT / VERT, as on the unit. Tools/670/NOTES.md lists every source, fit and measurement.
+
+### What the 33609 models (v1.0)
+
+The original Neve 33609 ("metal knob": discrete BA440 amplifiers, Marinair / St Ives transformers). Its gain
+cell and sidechains are from Neve's circuit diagram EX11475 (the later board, which carries the same circuit)
+and the 33609/J technical handbook; the controls from the unit. Everything in the signal path except phase:
+
+- **The diode bridge as a circuit**: the input transformer, the balanced pad (R48 / R49 47k into R11 5k6, about
+  25 dB down) and the four-diode bridge across R11, solved every sample: the control current biases the
+  diodes, whose resistance across the signal falls as it rises. The bridge bends the signal like a long-tailed
+  pair (mostly odd order, softly), more the harder it works; D14 and D15 differ slightly (a trace of even order
+  and of control thump). Then the followers, the bridge-driver transformer, the BA440 to its rails with GAIN
+  MAKE-UP (only while the compressor is in), and the output transformer with saturation and hysteresis.
+- **Both sidechains**: the compressor after the bridge and before the make-up (TR5 on one half-cycle, the ratio
+  network's logarithmic law and soft knee, C13 through R31), the limiter after the amplifier (both
+  half-cycles, the threshold detector, C14 through R28, and R30 alongside on FAST). The larger of the two drives
+  the bridge; LINK ties the two channels' control voltages, as RL3 does. A1 and A2 recover fast from short
+  peaks and slowly from sustained reduction (a second capacitor that only charges when the reduction lasts).
+- Calibrated to Neve's own tests: the five ratios give 6.9, 5.5, 4.0, 3.0 and 1.9 dB more output for 10 dB more
+  input (Neve: 6.5, 5, 3.5, 2.5, 1.5 with their tolerances); the limiter holds +10 to +20 dBu in within 0.1 dB at
+  its +8 setting; attack 2.2 ms FAST and 4.2 ms slow (Neve: 2 and 4 ms ±1); distortion 0.001 % with both sections
+  out at +9 dBu, 0.07 % compressing 6:1 with full make-up, 0.43 % limiting a +22 dBu input (Neve's maxima:
+  0.075, 0.2 and 0.45 %); flat within 0.05 dB 20 Hz to 20 kHz. Tools/33609/NOTES.md has the sources.
+
+Left out on both: noise and hum, and phase. Each unit is one channel per side of the plugin, as the hardware is.
 
 ### What the TG models (v0.5)
 
@@ -169,21 +220,23 @@ Presets are stored in `~/Library/Audio/Presets/Sound Aquarium/Complete Compresso
 | Control | What it does |
 |---|---|
 | SLOT A / SLOT B | the two slots: A runs first, then B. Each keeps its own settings; B can be OFF |
-| 1176 · LA2A · LA3A · 670 · TG · 33609 | the unit in the slot shown (units still being built are greyed; slot B also has OFF). Changing it crossfades with the level matched, so it neither clicks nor jumps |
+| 1176 · LA2A · LA3A · 670 · TG · 33609 | the unit in the slot shown (slot B also has OFF). Changing it crossfades with the level matched, so it neither clicks nor jumps |
 | PEAK REDUCTION, GAIN, MODE | the LA2A's and the LA3A's own controls, as on the hardware |
 | INPUT, OUTPUT, ATTACK, RELEASE, RATIO | the 1176's own controls: dials marked in dB of attenuation (∞ to 0), ATTACK and RELEASE 1 (slowest) to 7 (fastest) with their nominal times, ATTACK OFF at the end of its travel, the ratio buttons and ALL (every button in) |
 | INPUT, OUTPUT, ATTACK, RELEASE, MODE, THD | the TG's own controls, all stepped: INPUT drives the limiter (there is no threshold), OUTPUT ±10 dB, ATTACK and RELEASE read in the chosen mode's times (a dot marks EMI's original release positions), COMP 1 / COMP 2 / LIMIT, and THD (the limiter off, the circuit's distortion driven by INPUT) |
+| INPUT GAIN, THRESHOLD, TIME CONSTANT | the 670's own controls: INPUT GAIN in 1 dB steps (−10 dB is unity), THRESHOLD 0 (no limiting) to 10 (Fairchild's factory curve), TIME CONSTANT 1 to 6 with its attack and release |
+| LIMITER: THRESHOLD, RECOVERY, FAST, LIMIT IN · COMPRESSOR: THRESHOLD, RATIO, RECOVERY, GAIN, COMP IN | the 33609's own controls, per channel, all stepped: limit threshold +4 to +15 dBu, recovery 50 ms to 800 ms or A1 / A2, attack FAST (2 ms) or slow (4 ms); compress threshold −20 to +10 dBu, ratio 1.5 to 6, recovery 100 ms to 1.5 s or A1 / A2, gain make-up 0 to 20 dB |
 | GR / IN / OUT | what the meter shows: gain reduction, input or output VU |
-| ADV | calibration (0 VU = −18 dBFS by default), render quality, auto gain's held value with RELEARN, the LA2A's voice (vintage or reissue) and HF emphasis (the rear R37 trim), the LA3A's rear GAIN switch (30 dB with its pad in, the default for line level, or 50 dB) and HF contour (R28: up to about 10 dB more reduction at 15 kHz), the 1176's internal R86 distortion trim and Q-bias, and the TG's input gain (LOW, or HIGH for 6 dB more drive). The arrow resets this panel |
+| ADV | calibration (0 VU = −18 dBFS by default), render quality, auto gain's held value with RELEARN, the LA2A's voice (vintage or reissue) and HF emphasis (the rear R37 trim), the LA3A's rear GAIN switch (30 dB with its pad in, the default for line level, or 50 dB) and HF contour (R28: up to about 10 dB more reduction at 15 kHz), the 1176's internal R86 distortion trim and Q-bias, the TG's input gain (LOW, or HIGH for 6 dB more drive), and the 670's DC THRESHOLD (FACTORY by default; higher limits from lower levels). The arrow resets this panel |
 | SC HPF | 12 dB/oct high-pass on what the detector hears, 20 to 500 Hz, or OFF. Every unit detects after its own gain cell, so the filter works on the signal ahead of the cell: it can't turn the cell's gain changes on a low note into edges the detector would answer with more reduction. Moving or switching it glides |
 | STEREO | LINK: one detector for both channels. DUAL: independent channels. M/S: mid and side. When not linked, the panel header picks which channel's controls are shown, and the meter's second needle shows the other channel |
 | EXT KEY | the detector listens to the host's sidechain input (faint when the host sends none) |
 | MIX | parallel compression; 0 % is a bit-exact copy of the input |
-| AG | auto gain: learns over a few seconds of playback how much level the processing takes away, then holds it. It keeps its value with the session and with presets. With AG on, the LA2A's GAIN and the 1176's and the TG's OUTPUT no longer change the level (their arcs turn yellow): they set how hard the amplifier is driven. After any change it holds the level at once by following the measured loss, until its new value is learned. It never makes up more than 40 dB in all (a level control turned right down falls silent, as on the hardware) and a guard keeps the output within 12 dB of the dry signal plus its make-up |
+| AG | auto gain: learns over a few seconds of playback how much level the processing takes away, then holds it. It keeps its value with the session and with presets. With AG on, the LA2A's GAIN, the 1176's and the TG's OUTPUT and the 33609's GAIN no longer change the level (their arcs turn yellow): they set how hard the amplifier is driven. After any change it holds the level at once by following the measured loss, until its new value is learned. It never makes up more than 40 dB in all (a level control turned right down falls silent, as on the hardware) and a guard keeps the output within 12 dB of the dry signal plus its make-up |
 | OUTPUT | trim after everything, −12 to +12 dB |
 | DELTA | plays only what the processing changes |
 | BYPASS | latency-matched, click-free bypass |
-| OS | playback quality: ECO, STD (default) or HQ. Offline renders use the render quality in ADV (HQ by default). The 1176 and the TG need about twice the LA2A's processing at each setting |
+| OS | playback quality: ECO, STD (default) or HQ. Offline renders use the render quality in ADV (HQ by default). The 1176, the TG, the 670 and the 33609 need about twice the LA2A's processing at each setting |
 | MENU | presets, interface size; the version is shown at the top |
 
 Double-click a control to type a value; Alt/Option-click returns it to its default. The latency is

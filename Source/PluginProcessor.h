@@ -41,6 +41,13 @@ inline constexpr const char* la3aUnitControls[] = { "range", "hf" };
     (1..21), MODE (COMP 1, COMP 2, LIMIT), THD; and its input gain toggle (LOW, HIGH), one per unit. */
 inline constexpr const char* tgChannelControls[] = { "in", "out", "att", "rel", "mode", "thd" };
 inline constexpr const char* tgUnitControls[] = { "high" };
+/** The 670's per-channel controls: INPUT GAIN (position 1..21: -20..0 dB), THRESHOLD (0..10), TIME CONSTANT
+    (1..6); and its DC THRESHOLD (0..10), one per unit here. */
+inline constexpr const char* m670ChannelControls[] = { "in", "thr", "tc" };
+inline constexpr const char* m670UnitControls[] = { "dc" };
+/** The 33609's controls, all per channel: limiter THRESHOLD (1..23), RECOVERY (1..6), ATTACK FAST, LIMIT IN;
+    compressor THRESHOLD (1..16), RATIO (1..5), RECOVERY (1..6), GAIN MAKE-UP (0..10), COMPRESS IN. */
+inline constexpr const char* n33609Controls[] = { "lthr", "lrec", "lfast", "lim", "cthr", "ratio", "crec", "gain", "comp" };
 } // namespace ParamIDs
 
 class CompleteCompressorProcessor final : public juce::AudioProcessor
@@ -122,6 +129,9 @@ private:
         std::atomic<float>* la3aUnit[2][2] {};  // [slot][RANGE, HF CONTOUR]
         std::atomic<float>* tg[2][2][6] {};     // [slot][channel][INPUT, OUTPUT, ATTACK, RELEASE, MODE, THD]
         std::atomic<float>* tgUnit[2][1] {};    // [slot][INPUT GAIN]
+        std::atomic<float>* m670[2][2][3] {};   // [slot][channel][INPUT GAIN, THRESHOLD, TIME CONSTANT]
+        std::atomic<float>* m670Unit[2][1] {};  // [slot][DC THRESHOLD]
+        std::atomic<float>* n33609[2][2][9] {}; // [slot][channel][control, as n33609Controls]
     } raw;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CompleteCompressorProcessor)

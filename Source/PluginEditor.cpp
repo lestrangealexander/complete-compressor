@@ -3,6 +3,8 @@
 // Everything sits on a fixed 1000 x 660 faceplate in the approved mockup's coordinates (Tools/gui/gen.py),
 // and the whole faceplate is scaled for the interface size option.
 #include "PluginEditor.h"
+#include "models/M670.h"
+#include "models/N33609.h"
 #include "ParamText.h"
 #include "models/M1176.h"
 #include "models/Tg.h"
@@ -13,8 +15,8 @@ namespace
 {
 constexpr float kUiScales[] = { 0.75f, 0.9f, 1.0f, 1.25f, 1.5f, 2.0f };
 const char* const kModelDesc[] = { "FET LIMITING AMPLIFIER \xc2\xb7 BLACKFACE LN", "OPTO LEVELING AMPLIFIER \xc2\xb7 TUBE",
-                                   "OPTO LEVELING AMPLIFIER \xc2\xb7 SOLID STATE", "VARIABLE-MU TUBE LIMITER",
-                                   "ZENER LIMITER \xc2\xb7 TG12413", "DIODE BRIDGE LIMITER \xc2\xb7 COMPRESSOR" };
+                                   "OPTO LEVELING AMPLIFIER \xc2\xb7 SOLID STATE", "VARIABLE-MU TUBE LIMITER \xc2\xb7 FAIRCHILD",
+                                   "ZENER LIMITER \xc2\xb7 TG12413", "DIODE BRIDGE LIMITER \xc2\xb7 COMPRESSOR \xc2\xb7 METAL KNOB" };
 const char* const kQualityHelp[] = { "ECO: lightest, for big sessions (aliasing below -85 dB)",
                                      "STD: alias-free for mixing (the default)",
                                      "HQ: the most headroom against aliasing" };
@@ -54,7 +56,7 @@ public:
     {
         addAndMakeVisible (reset);
         reset.setTooltip ("Reset this panel (calibration, render quality and the model's extras)");
-        for (auto* c : { &cal, &hf, &trim, &qbias })
+        for (auto* c : { &cal, &hf, &trim, &qbias, &dc })
             addAndMakeVisible (c);
         for (auto* c : { &render, &agValue, &relearn, &vintage, &reissue })
             addAndMakeVisible (c);
@@ -71,6 +73,9 @@ public:
                          "either side adds even harmonics while it compresses. Drag, or double-click to type");
         qbias.setTooltip ("The 1176's internal Q-bias trim, as the loss it sets at rest (factory: 1 dB). "
                           "More loss: earlier, softer compression. Drag, or double-click to type");
+        dc.setTooltip ("The 670's DC THRESHOLD (a screwdriver adjustment inside): the bias of the sidechain's 12AX7 pair, so where "
+                       "limiting begins (the manual: it sets the 3 dB limiting point, THRESHOLD the 10 dB one). Higher limits from lower "
+                       "levels with a softer knee. FACTORY gives Fairchild's curve 3. Drag, or double-click to type");
     }
 
     void setModelRows (cc::ModelId m)
@@ -78,6 +83,7 @@ public:
         rows = m;
         const bool la2a = m == cc::ModelId::LA2A, la3a = m == cc::ModelId::LA3A, m76 = m == cc::ModelId::M1176, tg = m == cc::ModelId::TG;
         for (auto* c : std::initializer_list<juce::Component*> { &vintage, &reissue }) c->setVisible (la2a || la3a || tg);
+        dc.setVisible (m == cc::ModelId::M670);
         hf.setVisible (la2a || la3a);
         // the LA3A's rear GAIN switch and the TG's input gain toggle take the LA2A's voice chips
         vintage.setButtonText (la3a ? "30 dB" : (tg ? "LOW" : "VINTAGE"));
@@ -121,6 +127,7 @@ public:
         place (hf, right, hf.idealWidth(), 202.0f);
         place (trim, right, trim.idealWidth(), 162.0f);
         place (qbias, right, qbias.idealWidth(), 202.0f);
+        place (dc, right, dc.idealWidth(), 162.0f);
         reset.setBounds (192, 8, 28, 28);
     }
 
@@ -133,13 +140,14 @@ public:
         g.fillRoundedRectangle (b, 14.0f);
         drawText (g, "ADVANCED", 16.0f, 13.0f + 12.5f * 0.95f, font (Weight::Bold, 12.5f, 2.2f), col::ink, Anchor::Start);
         const bool la2a = rows == cc::ModelId::LA2A, la3a = rows == cc::ModelId::LA3A, m76 = rows == cc::ModelId::M1176, tg = rows == cc::ModelId::TG;
-        const bool extras = la2a || la3a || m76 || tg;
-        const char* labels[] = { "CALIBRATION", "RENDER", "AG", la2a ? "VOICE" : (la3a ? "GAIN RANGE" : (m76 ? "DIST TRIM" : (tg ? "INPUT GAIN" : "MODEL"))),
+        const bool f670 = rows == cc::ModelId::M670;
+        const bool extras = la2a || la3a || m76 || tg || f670;
+        const char* labels[] = { "CALIBRATION", "RENDER", "AG", la2a ? "VOICE" : (la3a ? "GAIN RANGE" : (m76 ? "DIST TRIM" : (tg ? "INPUT GAIN" : (f670 ? "DC THRESHOLD" : "MODEL")))),
                                  la2a ? "HF EMPHASIS" : (la3a ? "HF CONTOUR" : (m76 ? "Q-BIAS" : "")) };
         for (int i = 0; i < 5; ++i)
         {
             const float top = 42.0f + 40.0f * (float) i;
-            if (i == 4 && (! extras || tg)) break;
+            if (i == 4 && (! extras || tg || f670)) break;
             g.setColour (col::yellowLn);
             g.fillRect (14.0f, top, 202.0f, 1.5f);
             drawText (g, labels[i], 14.0f, top + 20.0f + 10.5f * 0.36f, font (Weight::Bold, 10.5f, 1.5f), col::ink, Anchor::Start);
@@ -150,7 +158,7 @@ public:
     }
 
     ResetButton reset;
-    ChipSlider cal, hf, trim, qbias;
+    ChipSlider cal, hf, trim, qbias, dc;
     Chip render { "HQ" }, agValue { "LEARNING" }, relearn { "RELEARN" };
     Chip vintage { "VINTAGE", 10.0f, 0.9f }, reissue { "REISSUE", 10.0f, 0.9f };
 
@@ -328,6 +336,67 @@ public:
         adv.qbias.onDoubleClick = [this] { if (qbiasParam != nullptr) openEntry (*qbiasParam, adv.getBounds().toFloat().getCentre().withY (339.0f), 90); };
         adv.trim.onValueChange = [this] { adv.layout(); adv.trim.repaint(); };
         adv.qbias.onValueChange = [this] { adv.layout(); adv.qbias.repaint(); };
+        adv.dc.format = [] (double v)
+        {
+            return std::abs (v - cc::m670::kFactoryDc) < 0.005 ? juce::String::fromUTF8 ("FACTORY \xc2\xb7 ") + juce::String (v, 1) : juce::String (v, 1);
+        };
+        adv.dc.onDoubleClick = [this] { if (dcParam != nullptr) openEntry (*dcParam, adv.getBounds().toFloat().getCentre().withY (299.0f), 90); };
+        adv.dc.onValueChange = [this] { adv.layout(); adv.dc.repaint(); };
+
+        // ---- the 33609: the limiter's row above the compressor's, as on the unit
+        for (auto* k : { &nLthr, &nLrec, &nCthr, &nRatio, &nCrec, &nGain })
+        {
+            addChildComponent (k);
+            k->slider.onDoubleClick = [this, k]
+            {
+                if (auto* prm = paramOf (*k)) openEntry (*prm, k->getKnobCentre(), 110);
+            };
+        }
+        nLthr.placeAt (190.0f, 222.0f);
+        nLrec.placeAt (320.0f, 222.0f);
+        nCthr.placeAt (190.0f, 392.0f);
+        nRatio.placeAt (320.0f, 392.0f);
+        nCrec.placeAt (450.0f, 392.0f);
+        nGain.placeAt (580.0f, 392.0f);
+        for (auto* b : { &nFast, &nLim, &nComp })
+        {
+            addChildComponent (b);
+            b->setClickingTogglesState (true);
+        }
+        nFast.setBounds (400, 204, 96, 36);
+        nLim.setBounds (516, 204, 124, 36);
+        nComp.setBounds (644, 374, 88, 36);
+        nLthr.slider.setTooltip ("Limiter THRESHOLD: the level it holds the output to, +4 to +15 dBu (Neve's calibration: a +20 dBu input "
+                                 "comes out at this level). Double-click to type");
+        nLrec.slider.setTooltip ("Limiter RECOVERY: 50, 100, 200 or 800 ms; A1 and A2 recover fast from short peaks (from 40 and 150 ms) "
+                                 "and slowly from sustained limiting (to 1.5 and 3 s). Double-click to type");
+        nFast.setTooltip ("Limiter ATTACK: FAST 2 ms (R30 beside R28), otherwise 4 ms");
+        nLim.setTooltip ("LIMIT IN: the limiter's sidechain on (it hears the amplifier's output, after the make-up)");
+        nCthr.slider.setTooltip ("Compressor THRESHOLD: -20 to +10 dBu in 2 dB steps. Double-click to type");
+        nRatio.slider.setTooltip ("RATIO: 1.5, 2, 3, 4 or 6 to 1, from the ratio network's diodes (a soft knee). Double-click to type");
+        nCrec.slider.setTooltip ("Compressor RECOVERY: 100, 400, 800 or 1500 ms; A1 and A2 recover fast from short peaks and slowly "
+                                 "(to 800 and 1500 ms) from sustained compression. Double-click to type");
+        nComp.setTooltip ("COMPRESS IN: the compressor's sidechain and GAIN MAKE-UP on");
+
+        // ---- the 670
+        for (auto* k : { &fIn, &fThr, &fTc })
+        {
+            addChildComponent (k);
+            k->slider.onDoubleClick = [this, k]
+            {
+                if (auto* prm = paramOf (*k)) openEntry (*prm, k->getKnobCentre(), 110);
+            };
+        }
+        fIn.placeAt (140.0f, 290.0f);
+        fThr.placeAt (370.0f, 290.0f);
+        fTc.placeAt (600.0f, 290.0f);
+        fIn.slider.setTooltip ("INPUT GAIN: Fairchild's 600 ohm bridged-T, 1 dB a step. About -10 dB is unity gain with no limiting "
+                               "(the manual's set-up); more drives the 6386s harder. Double-click to type");
+        fThr.slider.setTooltip ("THRESHOLD (the AC threshold): how much of the output the sidechain hears. 0 is no limiting at all; "
+                                "the first half of the turn covers only a quarter of the range (R113's tap), the factory curve is fully up. "
+                                "Double-click to type");
+        fTc.slider.setTooltip ("TIME CONSTANT: attack and release (from 10 dB of limiting). 5 and 6 release fast after single peaks "
+                               "and slowly once the limiting goes on. Double-click to type");
 
         // ---- shared controls along the bottom
         addAndMakeVisible (scHpf);
@@ -471,6 +540,45 @@ public:
         });
         ratioAtt->sendInitialUpdate();
 
+        // the 33609's controls, all per channel
+        const bool n336 = shown == cc::ModelId::N33609;
+        for (auto* c : std::initializer_list<juce::Component*> { &nLthr, &nLrec, &nCthr, &nRatio, &nCrec, &nGain, &nFast, &nLim, &nComp })
+            c->setVisible (n336);
+        const auto idN = [slot, ch] (const char* control) { return ParamIDs::slotParam (slot, "33609", control, ch); };
+        nLthrParam = &param (proc, idN ("lthr"));
+        nLrecParam = &param (proc, idN ("lrec"));
+        nCthrParam = &param (proc, idN ("cthr"));
+        nRatioParam = &param (proc, idN ("ratio"));
+        nCrecParam = &param (proc, idN ("crec"));
+        nGainParam = &param (proc, idN ("gain"));
+        nLthrAtt.reset(); nLrecAtt.reset(); nCthrAtt.reset(); nRatioAtt.reset(); nCrecAtt.reset(); nGainAtt.reset();
+        nFastAtt.reset(); nLimAtt.reset(); nCompAtt.reset();
+        nLthrAtt = std::make_unique<juce::SliderParameterAttachment> (*nLthrParam, nLthr.slider);
+        nLrecAtt = std::make_unique<juce::SliderParameterAttachment> (*nLrecParam, nLrec.slider);
+        nCthrAtt = std::make_unique<juce::SliderParameterAttachment> (*nCthrParam, nCthr.slider);
+        nRatioAtt = std::make_unique<juce::SliderParameterAttachment> (*nRatioParam, nRatio.slider);
+        nCrecAtt = std::make_unique<juce::SliderParameterAttachment> (*nCrecParam, nCrec.slider);
+        nGainAtt = std::make_unique<juce::SliderParameterAttachment> (*nGainParam, nGain.slider);
+        nFastAtt = std::make_unique<juce::ButtonParameterAttachment> (param (proc, idN ("lfast")), nFast);
+        nLimAtt = std::make_unique<juce::ButtonParameterAttachment> (param (proc, idN ("lim")), nLim);
+        nCompAtt = std::make_unique<juce::ButtonParameterAttachment> (param (proc, idN ("comp")), nComp);
+
+        // the 670's controls (its DC THRESHOLD on the advanced panel, one per unit)
+        const bool f670 = shown == cc::ModelId::M670;
+        for (auto* c : std::initializer_list<juce::Component*> { &fIn, &fThr, &fTc })
+            c->setVisible (f670);
+        const auto idF = [slot, ch] (const char* control, bool perChannel)
+        { return ParamIDs::slotParam (slot, "670", control, perChannel ? ch : 0); };
+        fInParam = &param (proc, idF ("in", true));
+        fThrParam = &param (proc, idF ("thr", true));
+        fTcParam = &param (proc, idF ("tc", true));
+        dcParam = &param (proc, idF ("dc", false));
+        fInAtt.reset(); fThrAtt.reset(); fTcAtt.reset(); dcAtt.reset();
+        fInAtt = std::make_unique<juce::SliderParameterAttachment> (*fInParam, fIn.slider);
+        fThrAtt = std::make_unique<juce::SliderParameterAttachment> (*fThrParam, fThr.slider);
+        fTcAtt = std::make_unique<juce::SliderParameterAttachment> (*fTcParam, fTc.slider);
+        dcAtt = std::make_unique<juce::SliderParameterAttachment> (*dcParam, adv.dc);
+
         // the TG's controls likewise (its input gain toggle belongs to the unit, on the voice chips)
         const bool tg = shown == cc::ModelId::TG;
         for (auto* c : std::initializer_list<juce::Component*> { &tgIn, &tgOut, &tgAtt, &tgRel, &tgModeBox, &tgThd })
@@ -535,6 +643,9 @@ public:
         outKnob.setValueColour (agOn ? col::yellow : col::white);
         outKnob.slider.setTooltip (agOn ? "AG is on: it holds the level, so OUTPUT sets how hard the line amplifier is driven. Double-click to type"
                                         : "OUTPUT: the line amplifier's level. Double-click to type");
+        nGain.setValueColour (agOn ? col::yellow : col::white);
+        nGain.slider.setTooltip (agOn ? "AG is on: it holds the level, so GAIN MAKE-UP sets how hard the amplifier and the limiter are driven. Double-click to type"
+                                      : "GAIN MAKE-UP: 0 to 20 dB in 2 dB steps (the amplifier's feedback; only while COMPRESS IN is on). Double-click to type");
         tgOut.setValueColour (agOn ? col::yellow : col::white);
         tgOut.slider.setTooltip (agOn ? "AG is on: it holds the level, so OUTPUT (S3, +-10 dB in 1 dB steps) sets how hard the line amplifier is driven. Double-click to type"
                                       : "OUTPUT: S3, +-10 dB in 1 dB steps into the line amplifier. Double-click to type");
@@ -550,6 +661,15 @@ public:
         if (&k == &tgOut) return tgOutParam;
         if (&k == &tgAtt) return tgAttParam;
         if (&k == &tgRel) return tgRelParam;
+        if (&k == &nLthr) return nLthrParam;
+        if (&k == &nLrec) return nLrecParam;
+        if (&k == &nCthr) return nCthrParam;
+        if (&k == &nRatio) return nRatioParam;
+        if (&k == &nCrec) return nCrecParam;
+        if (&k == &nGain) return nGainParam;
+        if (&k == &fIn) return fInParam;
+        if (&k == &fThr) return fThrParam;
+        if (&k == &fTc) return fTcParam;
         return nullptr;
     }
 
@@ -628,6 +748,11 @@ public:
             drawText (g, juce::String::fromUTF8 ("INPUT GAIN \xc2\xb7 ") + (hi == 0 ? "LOW" : "HIGH"), 281.0f, 462.0f,
                       font (Weight::Bold, 11.0f, 1.6f), col::ink.withAlpha (0.75f));
         }
+        else if (m == cc::ModelId::N33609)
+        {
+            drawText (g, "LIMIT", 38.0f, 226.0f, font (Weight::Bold, 11.5f, 2.2f), col::ink.withAlpha (0.75f), Anchor::Start);
+            drawText (g, "COMPRESS", 38.0f, 396.0f, font (Weight::Bold, 11.5f, 2.2f), col::ink.withAlpha (0.75f), Anchor::Start);
+        }
         else if (m == cc::ModelId::LA2A)
         {
             const int voice = voiceParam != nullptr ? juce::roundToInt (voiceParam->convertFrom0to1 (voiceParam->getValue())) : 0;
@@ -698,6 +823,7 @@ public:
         if (hfParam != nullptr) setPlain (*hfParam, shownModel() == cc::ModelId::LA3A ? 0.0f : 50.0f);
         if (trimParam != nullptr) setPlain (*trimParam, cc::m1176::kTrimNull);
         if (qbiasParam != nullptr) setPlain (*qbiasParam, 1.0f);
+        if (dcParam != nullptr) setPlain (*dcParam, cc::m670::kFactoryDc);
     }
 
     void setReadout (const juce::String& s)
@@ -749,6 +875,31 @@ public:
     std::unique_ptr<juce::SliderParameterAttachment> tgInAtt, tgOutAtt, tgAttAtt, tgRelAtt;
     std::unique_ptr<juce::ParameterAttachment> tgModeAtt;
     std::unique_ptr<juce::ButtonParameterAttachment> tgThdAtt;
+
+    FaceKnob nLthr { "THRESHOLD", FaceKnob::Size::Small, false, { { 0.0f, "+4" }, { 4.0f / 11.0f, "+8" }, { 8.0f / 11.0f, "+12" }, { 1.0f, "+15" } }, 23 };
+    FaceKnob nLrec { "RECOVERY", FaceKnob::Size::Small, false, { { 0.0f, "50" }, { 0.2f, "100" }, { 0.4f, "200" }, { 0.6f, "800" }, { 0.8f, "A1" }, { 1.0f, "A2" } }, 6 };
+    FaceKnob nCthr { "THRESHOLD", FaceKnob::Size::Small, false, { { 0.0f, minus() + "20" }, { 1.0f / 3.0f, minus() + "10" }, { 2.0f / 3.0f, "0" }, { 1.0f, "+10" } }, 16 };
+    FaceKnob nRatio { "RATIO", FaceKnob::Size::Small, false, { { 0.0f, "1.5" }, { 0.25f, "2" }, { 0.5f, "3" }, { 0.75f, "4" }, { 1.0f, "6" } }, 5 };
+    FaceKnob nCrec { "RECOVERY", FaceKnob::Size::Small, false, { { 0.0f, "100" }, { 0.2f, "400" }, { 0.4f, "800" }, { 0.6f, "1.5k" }, { 0.8f, "A1" }, { 1.0f, "A2" } }, 6 };
+    FaceKnob nGain { "GAIN", FaceKnob::Size::Small, false, { { 0.0f, "0" }, { 0.5f, "10" }, { 1.0f, "20" } }, 11 };
+    OutlinePill nFast { "FAST", 13.0f, 2.2f, 3.0f }, nLim { "LIMIT IN", 13.0f, 2.2f, 3.0f }, nComp { "COMP IN", 13.0f, 2.2f, 3.0f };
+    juce::RangedAudioParameter* nLthrParam = nullptr;
+    juce::RangedAudioParameter* nLrecParam = nullptr;
+    juce::RangedAudioParameter* nCthrParam = nullptr;
+    juce::RangedAudioParameter* nRatioParam = nullptr;
+    juce::RangedAudioParameter* nCrecParam = nullptr;
+    juce::RangedAudioParameter* nGainParam = nullptr;
+    std::unique_ptr<juce::SliderParameterAttachment> nLthrAtt, nLrecAtt, nCthrAtt, nRatioAtt, nCrecAtt, nGainAtt;
+    std::unique_ptr<juce::ButtonParameterAttachment> nFastAtt, nLimAtt, nCompAtt;
+
+    FaceKnob fIn { "INPUT GAIN", FaceKnob::Size::Big, false, { { 0.0f, minus() + "20" }, { 0.5f, minus() + "10" }, { 1.0f, "0" } }, 21 };
+    FaceKnob fThr { "THRESHOLD", FaceKnob::Size::Big, false, { { 0.0f, "0" }, { 0.2f, "2" }, { 0.4f, "4" }, { 0.6f, "6" }, { 0.8f, "8" }, { 1.0f, "10" } } };
+    FaceKnob fTc { "TIME CONSTANT", FaceKnob::Size::Big, false, { { 0.0f, "1" }, { 0.2f, "2" }, { 0.4f, "3" }, { 0.6f, "4" }, { 0.8f, "5" }, { 1.0f, "6" } }, 6 };
+    juce::RangedAudioParameter* fInParam = nullptr;
+    juce::RangedAudioParameter* fThrParam = nullptr;
+    juce::RangedAudioParameter* fTcParam = nullptr;
+    juce::RangedAudioParameter* dcParam = nullptr;
+    std::unique_ptr<juce::SliderParameterAttachment> fInAtt, fThrAtt, fTcAtt, dcAtt;
 
     CompVu vu;
     RoundButton advButton { "ADV", true, 12.0f, 1.0f };

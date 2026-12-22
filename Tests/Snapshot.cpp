@@ -110,11 +110,9 @@ int main (int argc, char** argv)
     auto* modelBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == cc::kNumModels + 1; });
     check (modelBox != nullptr && modelBox->getSelected() == 1, "MODEL shows LA2A chosen in slot A");
     check (modelBox != nullptr && modelBox->isCellEnabled (0) && modelBox->isCellEnabled (1) && modelBox->isCellEnabled (2)
-               && modelBox->isCellEnabled (4) && ! modelBox->isCellEnabled (3) && ! modelBox->isCellEnabled (5)
+               && modelBox->isCellEnabled (3) && modelBox->isCellEnabled (4) && modelBox->isCellEnabled (5)
                && ! modelBox->isCellVisible (cc::kNumModels),
-           "1176, LA2A, LA3A and TG available, 670 and 33609 greyed out (not built yet); OFF hidden in slot A");
-    if (modelBox != nullptr) { modelBox->pick (3); pump (30); }
-    check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "a click on a greyed-out model is ignored");
+           "all six models available; OFF hidden in slot A");
 
     // the LA3A: the opto front panel on its own parameters, its rear GAIN switch in ADV
     set (ParamIDs::slotParam (0, "la3a", "pr"), 70.0f);
@@ -172,6 +170,47 @@ int main (int argc, char** argv)
     }
     if (modelBox != nullptr) { modelBox->pick (1); pump (60); }
     check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "back to the LA2A again");
+
+    // the 670: INPUT GAIN, THRESHOLD and TIME CONSTANT on its face, the DC THRESHOLD in ADV, LAT / VERT in M/S
+    if (modelBox != nullptr) { modelBox->pick (3); pump (60); }
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 3, "670 chosen in slot A");
+    set (ParamIDs::slotParam (0, "670", "thr"), 10.0f);
+    set (ParamIDs::slotParam (0, "670", "in"), 21.0f);
+    pump (120);
+    check (proc.getEngine().gainReductionDb (0) > 1.0f, "the 670 limits the test programme (GR "
+                                                         + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
+    shoot ("cc_670.png");
+    {
+        auto near = [] (juce::Point<float> c, float x, float y) { return std::abs (c.x - x) < 3.0f && std::abs (c.y - y) < 3.0f; };
+        auto* tc = find<cc::ui::FaceKnob> (*ed, [&] (cc::ui::FaceKnob& k) { return k.isVisible() && near (k.getKnobCentre(), 600.0f, 290.0f); });
+        check (tc != nullptr && tc->slider.getTextFromValue (tc->slider.getValue()).contains ("0.4 ms"),
+               "TIME CONSTANT reads position 3 = 0.4 ms / 2 s (" + (tc != nullptr ? tc->slider.getTextFromValue (tc->slider.getValue()) : juce::String()) + ")");
+        if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+        auto* dcChip = find<cc::ui::ChipSlider> (*ed, [] (cc::ui::ChipSlider& c) { return c.isVisible() && c.format != nullptr && c.format (c.getValue()).contains ("FACTORY"); });
+        check (dcChip != nullptr, "ADV shows the DC THRESHOLD at FACTORY");
+        shoot ("cc_670_adv.png");
+        if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+        set (ParamIDs::stereo, 2.0f);
+        pump (30);
+        check (pill ("LAT") != nullptr && pill ("VERT") != nullptr, "M/S shows the 670's LAT and VERT");
+        shoot ("cc_670_latvert.png");
+        set (ParamIDs::stereo, 0.0f);
+        pump (30);
+    }
+
+    // the 33609: the limiter's row and the compressor's, all per channel
+    if (modelBox != nullptr) { modelBox->pick (5); pump (60); }
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 5, "33609 chosen in slot A");
+    set (ParamIDs::slotParam (0, "33609", "cthr"), 1.0f);
+    pump (120);
+    check (proc.getEngine().gainReductionDb (0) > 1.0f, "the 33609 compresses the test programme (GR "
+                                                         + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
+    if (auto* li = pill ("LIMIT IN")) { click (*li); pump (30); }
+    check (get (ParamIDs::slotParam (0, "33609", "lim")) > 0.5f, "LIMIT IN turns the limiter on");
+    shoot ("cc_33609.png");
+    if (auto* li = pill ("LIMIT IN")) { click (*li); pump (30); }
+    if (modelBox != nullptr) { modelBox->pick (1); pump (60); }
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "back to the LA2A once more");
 
     // the LA2A's MODE box
     auto* modeBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 2 && s.getHeight() > 100; });
