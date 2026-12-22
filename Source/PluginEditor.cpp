@@ -13,7 +13,7 @@ namespace
 constexpr float kUiScales[] = { 0.75f, 0.9f, 1.0f, 1.25f, 1.5f, 2.0f };
 const char* const kModelDesc[] = { "FET LIMITING AMPLIFIER \xc2\xb7 BLACKFACE LN", "OPTO LEVELING AMPLIFIER \xc2\xb7 TUBE",
                                    "OPTO LEVELING AMPLIFIER \xc2\xb7 SOLID STATE", "VARIABLE-MU TUBE LIMITER",
-                                   "ZENER LIMITER \xc2\xb7 TG12413" };
+                                   "ZENER LIMITER \xc2\xb7 TG12413", "DIODE BRIDGE LIMITER \xc2\xb7 COMPRESSOR" };
 const char* const kQualityHelp[] = { "ECO: lightest, for big sessions (aliasing below -85 dB)",
                                      "STD: alias-free for mixing (the default)",
                                      "HQ: the most headroom against aliasing" };
@@ -451,8 +451,8 @@ public:
 
     cc::ModelId rawModel (int slot) const
     {
-        if (slot == 0) return (cc::ModelId) juce::jlimit (0, 4, juce::roundToInt (proc.apvts.getRawParameterValue (ParamIDs::modelA)->load()));
-        const int b = juce::jlimit (0, 5, juce::roundToInt (proc.apvts.getRawParameterValue (ParamIDs::modelB)->load()));
+        if (slot == 0) return (cc::ModelId) juce::jlimit (0, cc::kNumModels - 1, juce::roundToInt (proc.apvts.getRawParameterValue (ParamIDs::modelA)->load()));
+        const int b = juce::jlimit (0, cc::kNumModels, juce::roundToInt (proc.apvts.getRawParameterValue (ParamIDs::modelB)->load()));
         return b == 0 ? cc::ModelId::Off : (cc::ModelId) (b - 1);
     }
 
@@ -587,7 +587,7 @@ public:
     PillButton bypass { "BYPASS" }, delta { "DELTA" }, quality { "STD", 12.0f, 0.8f, Weight::Bold };
     ZoneButton menuZone { "MENU", true, true }, saveZone { "SAVE", false, false };
     Segments slotBox { { "LA2A", "OFF" }, { false, {}, 0.0f, 17.0f, 1.5f } };
-    Segments modelBox { { "1176", "LA2A", "LA3A", "670", "TG", "OFF" }, { false, "MODEL", 78.0f, 17.0f, 1.5f, 12.0f, 2.0f } };
+    Segments modelBox { { "1176", "LA2A", "LA3A", "670", "TG", "33609", "OFF" }, { false, "", 0.0f, 17.0f, 1.5f, 12.0f, 2.0f } };
     Segments meterBox { { "GR", "IN", "OUT" }, { false, {}, 0.0f, 14.0f, 1.8f } };
     OutlinePill chanPill[2] { { "CH 1", 11.5f, 1.4f, 2.0f }, { "CH 2", 11.5f, 1.4f, 2.0f } };
 

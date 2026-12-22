@@ -51,6 +51,7 @@ ModelId modelOf (const std::string& s)
     if (s == "la3a") return ModelId::LA3A;
     if (s == "670") return ModelId::M670;
     if (s == "tg") return ModelId::TG;
+    if (s == "33609") return ModelId::N33609;
     return ModelId::Off;
 }
 

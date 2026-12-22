@@ -32,6 +32,7 @@ public:
     void setCellVisible (int index, bool visible);
     void setCellEnabled (int index, bool enabled, const juce::String& tooltip = {});
     bool isCellEnabled (int index) const noexcept;
+    bool isCellVisible (int index) const noexcept { return index >= 0 && index < (int) hidden.size() && ! hidden[(size_t) index]; }
     int getNumCells() const noexcept { return labels.size(); }
     /** Picks a cell as a click would (tests); a greyed-out or hidden cell does nothing. */
     void pick (int index);

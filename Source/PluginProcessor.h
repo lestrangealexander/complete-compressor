@@ -7,8 +7,8 @@
 
 namespace ParamIDs
 {
-inline constexpr const char* modelA = "modelA";            // 1176, LA2A, LA3A, 670, TG
-inline constexpr const char* modelB = "modelB";            // OFF, 1176, LA2A, LA3A, 670, TG
+inline constexpr const char* modelA = "modelA";            // 1176, LA2A, LA3A, 670, TG, 33609
+inline constexpr const char* modelB = "modelB";            // OFF, 1176, LA2A, LA3A, 670, TG, 33609
 inline constexpr const char* quality = "quality";          // ECO, STD, HQ (playback)
 inline constexpr const char* renderQuality = "renderQuality";
 inline constexpr const char* calibration = "calibration";  // dBFS RMS of 0 VU

@@ -79,6 +79,14 @@ private:
     // change in slot A reaches the output two slots' latency later, one in slot B)
     Ramp staticRamp[2][2];          // [slot][channel], dB
     Delay staticDelay[2][2];
+    // a model change: what the slot asks to be added to that compensation while it hands over (slot A's
+    // delayed through slot B), held after the hand-over until it is folded into the static compensation and
+    // auto gain's residual (slot A: once it has passed slot B)
+    Delay handDelay[2][2];
+    std::vector<float> handBuf[2];
+    float handHold[2][2] {}, foldStatic[2][2] {}, foldLoss[2] {};
+    bool foldPending[2] { false, false };
+    int foldWait[2] { 0, 0 };
     // stereo domain (L/R or M/S) and calibration changes: fade the processing out, switch, let the slots
     // empty, fade back in
     enum class Gate { Open, Closing, Settling, Opening };

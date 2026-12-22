@@ -62,6 +62,13 @@ public:
         if (isLocked) learned = kLockAfterS;
     }
 
+    /** Moves the residual, and what is applied now, by db at once (a model change's level hand-over). */
+    void shift (double db) noexcept
+    {
+        residual += db;
+        applied += (float) db;
+    }
+
     float residualDb() const noexcept { return (float) residual; }
     bool isLocked() const noexcept { return locked; }
 

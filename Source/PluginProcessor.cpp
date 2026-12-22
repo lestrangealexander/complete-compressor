@@ -92,9 +92,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
     AudioProcessorValueTreeState::ParameterLayout layout;
 
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::modelA, 1 }, "Slot A Model",
-                                                        StringArray { "1176", "LA2A", "LA3A", "670", "TG" }, 1));
+                                                        StringArray { "1176", "LA2A", "LA3A", "670", "TG", "33609" }, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::modelB, 1 }, "Slot B Model",
-                                                        StringArray { "OFF", "1176", "LA2A", "LA3A", "670", "TG" }, 0));
+                                                        StringArray { "OFF", "1176", "LA2A", "LA3A", "670", "TG", "33609" }, 0));
 
     // the LA2A's controls, in each slot; PEAK REDUCTION, GAIN and MODE once more for channel 2 (DUAL, M/S)
     for (int s = 0; s < 2; ++s)
@@ -293,8 +293,8 @@ cc::EngineParams CompleteCompressorProcessor::readParams() const
 {
     cc::EngineParams p;
     auto modelOrOff = [] (cc::ModelId m) { return cc::modelAvailable (m) ? m : cc::ModelId::Off; };
-    p.slotModel[0] = modelOrOff ((cc::ModelId) juce::jlimit (0, 4, (int) std::lround (raw.modelA->load())));
-    const int b = juce::jlimit (0, 5, (int) std::lround (raw.modelB->load()));
+    p.slotModel[0] = modelOrOff ((cc::ModelId) juce::jlimit (0, cc::kNumModels - 1, (int) std::lround (raw.modelA->load())));
+    const int b = juce::jlimit (0, cc::kNumModels, (int) std::lround (raw.modelB->load()));
     p.slotModel[1] = b == 0 ? cc::ModelId::Off : modelOrOff ((cc::ModelId) (b - 1));
     p.stereo = (cc::StereoMode) juce::jlimit (0, 2, (int) std::lround (raw.stereo->load()));
     const bool linked = p.stereo == cc::StereoMode::Link;

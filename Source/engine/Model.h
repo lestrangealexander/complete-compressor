@@ -5,10 +5,10 @@
 
 namespace cc
 {
-/** The five units, in the order of the MODEL buttons. */
-enum class ModelId : int { M1176 = 0, LA2A = 1, LA3A = 2, M670 = 3, TG = 4, Off = 5 };
-inline constexpr int kNumModels = 5;
-inline constexpr const char* kModelNames[kNumModels] = { "1176", "LA2A", "LA3A", "670", "TG" };
+/** The units, in the order of the model buttons (new units are appended: the numbers are saved in sessions). */
+enum class ModelId : int { M1176 = 0, LA2A = 1, LA3A = 2, M670 = 3, TG = 4, N33609 = 5, Off = 6 };
+inline constexpr int kNumModels = 6;
+inline constexpr const char* kModelNames[kNumModels] = { "1176", "LA2A", "LA3A", "670", "TG", "33609" };
 
 /** True for the models built so far (the others are greyed out on the faceplate). */
 inline constexpr bool modelAvailable (ModelId m) noexcept { return m == ModelId::LA2A || m == ModelId::M1176; }

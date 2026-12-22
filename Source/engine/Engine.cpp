@@ -35,6 +35,8 @@ void Engine::prepare (double sampleRate, int maxBlk, int numChannels)
         agBuf[c].assign ((size_t) maxBlock, 0.0f);
     }
     for (auto& g : staticGain) g.assign ((size_t) maxBlock, 1.0f);
+    for (auto& h : handBuf) h.assign ((size_t) maxBlock, 0.0f);
+    for (int c = 0; c < 2; ++c) { handDelay[0][c].setLength (Slot::kLatency); handDelay[1][c].setLength (0); }
     for (auto* r : { &mixRamp, &outRamp, &deltaRamp, &bypassRamp, &agRamp, &staticRamp[0][0], &staticRamp[0][1], &staticRamp[1][0],
                      &staticRamp[1][1] })
         r->prepare (rate, 0.02);
@@ -71,7 +73,9 @@ void Engine::reset()
         }
         lastStaticDb[c] = 1.0e9f;
         msInCh[c] = msOutCh[c] = 0.0;
+        for (int s = 0; s < 2; ++s) { handDelay[s][c].reset(); handHold[s][c] = 0.0f; }
     }
+    foldPending[0] = foldPending[1] = false;
     gate = Gate::Open;
     gateRamp.setImmediate (1.0f);
     msActive = params.stereo == StereoMode::MidSide;
@@ -260,13 +264,48 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
     for (int c = 0; c < 2; ++c)
         for (int s = 0; s < 2; ++s)
         {
-            staticRamp[s][c].setTarget (-slots[s].staticGainDb (c));
+            if (! foldPending[s]) staticRamp[s][c].setTarget (-slots[s].staticGainDb (c));   // held until the fold
             stDb[c] += slots[s].staticGainDb (c);
         }
+    // a slot handing over after a model change: its share of the compensation, per sample
+    bool anyHand = false;
+    for (int s = 0; s < 2; ++s)
+    {
+        float st[2], loss = 0.0f;
+        if (slots[s].takeHandover (st, loss))
+        {
+            foldPending[s] = true;
+            foldWait[s] = s == 0 ? Slot::kLatency + n : 0;   // the delayed share must have reached its held value
+            foldLoss[s] = loss;
+            for (int c = 0; c < 2; ++c)
+            {
+                foldStatic[s][c] = st[c];
+                const float* e = slots[s].handoverDb (c);
+                handHold[s][c] = e != nullptr ? e[n - 1] : 0.0f;
+            }
+        }
+        anyHand |= foldPending[s] || slots[s].handoverDb (0) != nullptr;
+    }
+    for (int c = 0; c < numCh; ++c)
+    {
+        auto* hb = handBuf[c].data();
+        std::fill (hb, hb + n, 0.0f);
+        if (! anyHand) continue;
+        for (int s = 0; s < 2; ++s)
+        {
+            const float* e = slots[s].handoverDb (c);
+            for (int i = 0; i < n; ++i)
+            {
+                const float v = e != nullptr ? e[i] : (foldPending[s] ? handHold[s][c] : 0.0f);
+                hb[i] += handDelay[s][c].process (v);
+            }
+        }
+    }
     for (int c = 0; c < numCh; ++c)
         for (int i = 0; i < n; ++i)
         {
-            const float db = staticDelay[0][c].process (staticRamp[0][c].next()) + staticDelay[1][c].process (staticRamp[1][c].next());
+            const float db = staticDelay[0][c].process (staticRamp[0][c].next()) + staticDelay[1][c].process (staticRamp[1][c].next())
+                             + handBuf[c][(size_t) i];
             if (db != lastStaticDb[c]) { lastStaticDb[c] = db; lastStaticGain[c] = dbToGain (db) * fromVolts; }
             staticGain[c][(size_t) i] = lastStaticGain[c];
             agBuf[c][(size_t) i] = w[c][i] * lastStaticGain[c];
@@ -318,6 +357,22 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
         msOutCh[c] += (outCh[src] / (double) n - msOutCh[c]) * kb;
         meterInCh[c].store ((float) msInCh[c]);
         meterOutCh[c].store ((float) msOutCh[c]);
+    }
+    // a finished hand-over, once it has reached the output: into the static compensation and the residual
+    for (int s = 0; s < 2; ++s)
+    {
+        if (! foldPending[s]) continue;
+        if (foldWait[s] > 0) { foldWait[s] -= n; continue; }
+        for (int c = 0; c < 2; ++c)
+        {
+            staticRamp[s][c].setImmediate (-foldStatic[s][c]);
+            staticDelay[s][c].fill (-foldStatic[s][c]);
+            handDelay[s][c].fill (0.0f);
+            handHold[s][c] = 0.0f;
+            lastStaticDb[c] = 1.0e9f;
+        }
+        ag.shift (foldLoss[s]);
+        foldPending[s] = false;
     }
     for (int c = 0; c < 2; ++c)
         meterGr[c].store (slots[0].gainReductionDb (c) + slots[1].gainReductionDb (c));

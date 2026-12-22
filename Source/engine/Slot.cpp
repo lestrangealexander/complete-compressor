@@ -22,6 +22,12 @@ Model* Slot::modelFor (ModelId m) const noexcept
     return (i >= 0 && i < kNumModels) ? models[i].get() : nullptr;
 }
 
+float Slot::staticOf (ModelId m, int ch) const noexcept
+{
+    if (auto* mp = modelFor (m)) return mp->staticGainDb (ch);
+    return 0.0f;
+}
+
 void Slot::prepare (double sessionRate, int maxBlk)
 {
     rate = sessionRate;
@@ -29,39 +35,61 @@ void Slot::prepare (double sessionRate, int maxBlk)
     model = modelAvailable (wantModel) ? wantModel : ModelId::Off;
     quality = wantQuality;
     factorIndex = model == ModelId::Off ? 0 : factorIndexFor (model, quality, rate);
+    cur = 0;
     for (int c = 0; c < 2; ++c)
     {
-        osAudio[c].prepare (factorIndex, maxBlock);
-        osKey[c].prepare (factorIndex, maxBlock);
+        for (int s = 0; s < 2; ++s)
+        {
+            os[s][c].prepare (factorIndex, maxBlock);
+            osKey[s][c].prepare (factorIndex, maxBlock);
+            osBuf[s][c].assign ((size_t) maxBlock << 4, 0.0f);
+            keyBuf[s][c].assign ((size_t) maxBlock << 4, 0.0f);
+        }
         dry[c].setLength (kLatency);
-        osBuf[c].assign ((size_t) maxBlock << 4, 0.0f);
-        keyBuf[c].assign ((size_t) maxBlock << 4, 0.0f);
         dryBuf[c].assign ((size_t) maxBlock, 0.0f);
+        outA[c].assign ((size_t) maxBlock, 0.0f);
+        outB[c].assign ((size_t) maxBlock, 0.0f);
+        eDb[c].assign ((size_t) maxBlock, 0.0f);
     }
+    setFactor[0] = setFactor[1] = factorIndex;
     // every model is prepared up front for every quality, then at the rate it runs at now, so a later
-    // swap or quality change allocates nothing
+    // change of model or quality allocates nothing
     for (int m = 0; m < kNumModels; ++m)
         if (auto* mp = models[m].get())
         {
             mp->prepareAll (rate, maxBlock);
             const int ri = factorIndexFor ((ModelId) m, quality, rate);
             mp->prepare (rate * (double) (1 << ri), 1 << ri, quality, maxBlock << ri);
+            preparedFactor[m] = ri;
+            preparedQuality[m] = quality;
         }
+    // a change: the new model warms up for 0.4 s alongside (its level measured over the last 0.25 s), a
+    // 30 ms crossfade, then 60 ms to hand the level match over
+    warmLen = std::max (1, (int) std::lround (rate * 0.4));
+    measureLen = std::max (1, (int) std::lround (rate * 0.25));
     fadeLen = std::max (1, (int) std::lround (rate * 0.015));
-    settleLen = std::max (kLatency + 1, (int) std::lround (rate * 0.02));
+    crossLen = std::max (1, (int) std::lround (rate * 0.03));
+    handLen = std::max (1, (int) std::lround (rate * 0.06));
     reset();
 }
 
 void Slot::reset()
 {
-    for (int c = 0; c < 2; ++c) { osAudio[c].reset(); osKey[c].reset(); dry[c].reset(); }
+    for (int c = 0; c < 2; ++c)
+    {
+        for (int s = 0; s < 2; ++s) { os[s][c].reset(); osKey[s][c].reset(); }
+        dry[c].reset();
+        inPow[c] = outPow[c] = 0.0;
+        holdGain[c] = 1.0f;
+    }
     if (auto* mp = modelFor (model))
     {
         mp->setParams (params[(int) model], shared);
         mp->reset();
     }
     phase = Phase::Run;
-    wet = 1.0f;
+    aRunning = model != ModelId::Off;
+    eActive = handoverReady = false;
 }
 
 void Slot::setParams (const StereoParams* perModel, const SharedParams& s) noexcept
@@ -72,117 +100,229 @@ void Slot::setParams (const StereoParams* perModel, const SharedParams& s) noexc
 
 float Slot::gainReductionDb (int ch) const noexcept
 {
-    if (auto* mp = modelFor (model)) return mp->gainReductionDb (ch) * wet;
+    // during a change: the outgoing unit's until the crossfade, then the incoming one's
+    const bool incomingShown = phase == Phase::Handover || (phase == Phase::Cross && x >= 0.5f);
+    if (auto* mp = modelFor (incomingShown ? incoming : model)) return mp->gainReductionDb (ch);
     return 0.0f;
 }
 
 float Slot::staticGainDb (int ch) const noexcept
 {
-    // while the slot fades between its model and its own dry signal, so does its gain
-    if (auto* mp = modelFor (model))
-    {
-        const float g = dbToGain (mp->staticGainDb (ch));
-        return gainToDb ((1.0f - wet) + wet * g);
-    }
-    return 0.0f;
+    if (phase != Phase::Run || handoverReady) return stA[ch & 1];
+    return staticOf (model, ch);
 }
 
-void Slot::swapNow() noexcept
+bool Slot::takeHandover (float* staticNowDb, float& lossShiftDb) noexcept
 {
-    const ModelId next = modelAvailable (wantModel) ? wantModel : ModelId::Off;
-    const int nextFactor = next == ModelId::Off ? 0 : factorIndexFor (next, wantQuality, rate);
-    if (auto* mp = modelFor (next))
+    if (! handoverReady) return false;
+    handoverReady = false;
+    for (int c = 0; c < 2; ++c) staticNowDb[c] = staticOf (model, c);
+    lossShiftDb = lossShift;
+    return true;
+}
+
+void Slot::runModel (ModelId m, int set, float* const* io, const float* const* key, int numCh, int n,
+                     std::vector<float>* out) noexcept
+{
+    auto* mp = modelFor (m);
+    if (mp == nullptr)
     {
-        // a quality change runs the model at another rate: prepare it again (no allocation beyond the first)
-        if (nextFactor != factorIndex || wantQuality != quality)
-            mp->prepare (rate * (double) (1 << nextFactor), 1 << nextFactor, wantQuality, maxBlock << nextFactor);
-        mp->setParams (params[(int) next], shared);
+        for (int c = 0; c < numCh; ++c) std::copy (dryBuf[c].begin(), dryBuf[c].begin() + n, out[c].begin());
+        return;
+    }
+    mp->setParams (params[(int) m], shared);
+    const int ri = setFactor[set];
+    float* ptr[2] = { osBuf[set][0].data(), osBuf[set][1].data() };
+    const float* kptr[2] = { keyBuf[set][0].data(), keyBuf[set][1].data() };
+    const bool useKey = shared.extKey && key != nullptr;
+    for (int c = 0; c < numCh; ++c)
+    {
+        os[set][c].upsample (io[c], n, ptr[c]);
+        if (useKey) osKey[set][c].upsample (key[c], n, keyBuf[set][c].data());
+    }
+    mp->process (ptr, useKey ? kptr : nullptr, numCh, n << ri);
+    for (int c = 0; c < numCh; ++c)
+        os[set][c].downsample (ptr[c], n, out[c].data());
+}
+
+void Slot::beginChange (ModelId next, int nextFactor) noexcept
+{
+    for (int c = 0; c < 2; ++c) stA[c] = staticOf (model, c);
+    incoming = next;
+    inFactor = nextFactor;
+    inQuality = wantQuality;
+    x = 0.0f;
+    count = 0;
+    pA[0] = pA[1] = pB[0] = pB[1] = 0.0;
+    if (next == model && next != ModelId::Off)
+    {
+        // the same unit at another quality: it can't run twice, so hold its level on the dry signal first
+        for (int c = 0; c < 2; ++c)
+            holdGain[c] = inPow[c] > 1.0e-10 ? (float) std::sqrt (outPow[c] / inPow[c]) : dbToGain (stA[c]);
+        phase = Phase::FadeToHold;
+        return;
+    }
+    holdGain[0] = holdGain[1] = 1.0f;
+    aRunning = model != ModelId::Off;
+    startIncoming();
+    phase = Phase::Overlap;
+}
+
+void Slot::startIncoming() noexcept
+{
+    const int set = 1 - cur;
+    if (auto* mp = modelFor (incoming))
+    {
+        const int i = (int) incoming;
+        if (preparedFactor[i] != inFactor || preparedQuality[i] != inQuality)
+        {
+            mp->prepare (rate * (double) (1 << inFactor), 1 << inFactor, inQuality, maxBlock << inFactor);
+            preparedFactor[i] = inFactor;
+            preparedQuality[i] = inQuality;
+        }
+        mp->setParams (params[i], shared);
         mp->reset();
     }
-    if (nextFactor != factorIndex)
-        for (int c = 0; c < 2; ++c)
-        {
-            osAudio[c].prepare (nextFactor, maxBlock);
-            osKey[c].prepare (nextFactor, maxBlock);
-        }
-    else
-        for (int c = 0; c < 2; ++c) { osAudio[c].reset(); osKey[c].reset(); }
-    model = next;
-    quality = wantQuality;
-    factorIndex = nextFactor;
+    for (int c = 0; c < 2; ++c)
+    {
+        os[set][c].prepare (inFactor, maxBlock);   // no allocation: sized for the largest factor
+        osKey[set][c].prepare (inFactor, maxBlock);
+    }
+    setFactor[set] = inFactor;
 }
 
 void Slot::process (float* const* io, const float* const* key, int numCh, int n) noexcept
 {
     numCh = std::clamp (numCh, 1, 2);
     const ModelId want = modelAvailable (wantModel) ? wantModel : ModelId::Off;
-    const bool change = want != model
-                        || (model != ModelId::Off && (factorIndexFor (model, wantQuality, rate) != factorIndex || wantQuality != quality));
-    if (phase == Phase::Run && change)
-    {
-        if (model == ModelId::Off) { phase = Phase::Settle; swapPending = true; }
-        else phase = Phase::FadeOut;
-    }
-    if (swapPending)
-    {
-        swapNow();
-        swapPending = false;
-        settleLeft = settleLen;
-        wet = 0.0f;
-    }
+    const int wantF = want == ModelId::Off ? 0 : factorIndexFor (want, wantQuality, rate);
+    if (phase == Phase::Run && ! handoverReady
+        && (want != model || (model != ModelId::Off && (wantF != factorIndex || wantQuality != quality))))
+        beginChange (want, wantF);
 
     for (int c = 0; c < numCh; ++c)
         for (int i = 0; i < n; ++i) dryBuf[c][(size_t) i] = dry[c].process (io[c][i]);
 
-    if (auto* mp = modelFor (model))
+    // the outgoing (or only) model, or the dry signal held at its level
+    if (aRunning) runModel (model, cur, io, key, numCh, n, outA);
+    else
+        for (int c = 0; c < numCh; ++c)
+            for (int i = 0; i < n; ++i) outA[c][(size_t) i] = dryBuf[c][(size_t) i] * holdGain[c];
+    const bool bRuns = phase == Phase::Overlap || phase == Phase::Cross || phase == Phase::Handover;
+    if (bRuns) runModel (incoming, 1 - cur, io, key, numCh, n, outB);
+
+    if (phase == Phase::Run)
     {
-        mp->setParams (params[(int) model], shared);
-        const int m = n << factorIndex;
-        float* ptr[2] = { osBuf[0].data(), osBuf[1].data() };
-        const float* kptr[2] = { keyBuf[0].data(), keyBuf[1].data() };
-        const bool useKey = shared.extKey && key != nullptr;
         for (int c = 0; c < numCh; ++c)
         {
-            osAudio[c].upsample (io[c], n, ptr[c]);
-            if (useKey) osKey[c].upsample (key[c], n, keyBuf[c].data());
+            double pi = 0.0, po = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const float d = dryBuf[c][(size_t) i], y = outA[c][(size_t) i];
+                pi += (double) d * d;
+                po += (double) y * y;
+                io[c][i] = y;
+            }
+            const double a = 1.0 - std::exp (-(double) n / (0.3 * rate));   // the level over ~0.3 s
+            inPow[c] += a * (pi / n - inPow[c]);
+            outPow[c] += a * (po / n - outPow[c]);
         }
-        mp->process (ptr, useKey ? kptr : nullptr, numCh, m);
-        for (int c = 0; c < numCh; ++c)
-            osAudio[c].downsample (ptr[c], n, io[c]);
-    }
-    else
-    {
-        for (int c = 0; c < numCh; ++c) std::copy (dryBuf[c].begin(), dryBuf[c].begin() + n, io[c]);
-        if (phase == Phase::Run) return;
+        eActive = false;
+        return;
     }
 
-    // fades between the model and the slot's own delayed input
-    const float step = 1.0f / (float) fadeLen;
-    const bool off = model == ModelId::Off;
+    eActive = phase == Phase::Handover;
+    bool finished = false, toOverlap = false, crossDone = false;
     for (int i = 0; i < n; ++i)
     {
         switch (phase)
         {
-            case Phase::Run: break;
-            case Phase::FadeOut:
-                wet -= step;
-                if (wet <= 0.0f) { wet = 0.0f; phase = Phase::Settle; swapPending = true; settleLeft = 0; }
-                break;
-            case Phase::Settle:
-                if (! swapPending && settleLeft > 0 && --settleLeft == 0)
+            case Phase::FadeToHold:
+                x = std::min (1.0f, x + 1.0f / (float) fadeLen);
+                for (int c = 0; c < numCh; ++c)
                 {
-                    if (off) { phase = Phase::Run; wet = 1.0f; }
-                    else phase = Phase::FadeIn;
+                    const float a = outA[c][(size_t) i], h = dryBuf[c][(size_t) i] * holdGain[c];
+                    io[c][i] = a + x * (h - a);
+                }
+                if (x >= 1.0f) toOverlap = true;   // the rest of this block is the held dry signal
+                break;
+
+            case Phase::Overlap:
+                for (int c = 0; c < numCh; ++c)
+                {
+                    const float a = outA[c][(size_t) i], b = outB[c][(size_t) i];
+                    io[c][i] = a;
+                    if (count >= warmLen - measureLen) { pA[c] += (double) a * a; pB[c] += (double) b * b; }
+                }
+                if (++count >= warmLen)
+                {
+                    // the match: the incoming unit's level against the outgoing one's on the same signal
+                    float sum = 0.0f;
+                    for (int c = 0; c < 2; ++c)
+                    {
+                        stB[c] = staticOf (incoming, c);
+                        const bool heard = c < numCh && pA[c] > 1.0e-9 * measureLen && pB[c] > 1.0e-9 * measureLen;
+                        hDb[c] = heard ? (float) (10.0 * std::log10 (pA[c] / pB[c])) : stA[c] - stB[c];
+                        hDb[c] = std::clamp (hDb[c], -40.0f, 40.0f);
+                        if (c < numCh) sum += hDb[c] - (stA[c] - stB[c]);
+                    }
+                    lossShift = sum / (float) numCh;   // the loudness the new unit's compression takes, beyond the old
+                    for (int c = 0; c < 2; ++c) eEnd[c] = stA[c] - stB[c] + lossShift;
+                    phase = Phase::Cross;
+                    x = 0.0f;
                 }
                 break;
-            case Phase::FadeIn:
-                wet += step;
-                if (wet >= 1.0f) { wet = 1.0f; phase = Phase::Run; }
+
+            case Phase::Cross:
+                x = std::min (1.0f, x + 1.0f / (float) crossLen);
+                for (int c = 0; c < numCh; ++c)
+                {
+                    const float a = outA[c][(size_t) i], b = outB[c][(size_t) i] * dbToGain (hDb[c]);
+                    io[c][i] = a + x * (b - a);
+                }
+                if (x >= 1.0f) { phase = Phase::Handover; x = 0.0f; crossDone = true; eActive = true; }
+                break;
+
+            case Phase::Handover:
+                x = std::min (1.0f, x + 1.0f / (float) handLen);
+                for (int c = 0; c < numCh; ++c)
+                {
+                    io[c][i] = outB[c][(size_t) i] * dbToGain (hDb[c] * (1.0f - x));
+                    eDb[c][(size_t) i] = eEnd[c] * x;
+                }
+                if (x >= 1.0f) { phase = Phase::Run; finished = true; }
+                break;
+
+            case Phase::Run:
+                // finished earlier in this block: the new unit as it is, the engine holding the match
+                for (int c = 0; c < numCh; ++c)
+                {
+                    io[c][i] = outB[c][(size_t) i];
+                    eDb[c][(size_t) i] = eEnd[c];
+                }
                 break;
         }
-        if (! off && wet < 1.0f)
-            for (int c = 0; c < numCh; ++c)
-                io[c][i] = dryBuf[c][(size_t) i] + wet * (io[c][i] - dryBuf[c][(size_t) i]);
+        if (! eActive)
+            for (int c = 0; c < numCh; ++c) eDb[c][(size_t) i] = 0.0f;
+    }
+
+    if (toOverlap)
+    {
+        aRunning = false;      // the model stops; it is prepared again at its new quality as the incoming unit
+        startIncoming();
+        phase = Phase::Overlap;
+    }
+    if (crossDone) aRunning = false;
+    if (finished)
+    {
+        model = incoming;
+        quality = inQuality;
+        factorIndex = inFactor;
+        cur = 1 - cur;
+        aRunning = model != ModelId::Off;
+        holdGain[0] = holdGain[1] = 1.0f;
+        for (int c = 0; c < 2; ++c) { inPow[c] = 0.0; outPow[c] = 0.0; }
+        handoverReady = true;
     }
 }
 

@@ -107,11 +107,11 @@ int main (int argc, char** argv)
     check (proc.getEngine().gainReductionDb (0) > 1.0f, "the LA2A compresses the test programme (GR "
                                                          + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
 
-    auto* modelBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 6; });
+    auto* modelBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == cc::kNumModels + 1; });
     check (modelBox != nullptr && modelBox->getSelected() == 1, "MODEL shows LA2A chosen in slot A");
     check (modelBox != nullptr && modelBox->isCellEnabled (0) && modelBox->isCellEnabled (1) && ! modelBox->isCellEnabled (2)
-               && ! modelBox->isCellEnabled (5),
-           "1176 and LA2A available, LA3A greyed out (not built yet); OFF hidden in slot A");
+               && ! modelBox->isCellEnabled (5) && ! modelBox->isCellVisible (cc::kNumModels),
+           "1176 and LA2A available, LA3A and 33609 greyed out (not built yet); OFF hidden in slot A");
     if (modelBox != nullptr) { modelBox->pick (2); pump (30); }
     check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "a click on a greyed-out model is ignored");
 
@@ -130,7 +130,7 @@ int main (int argc, char** argv)
     // slot B: OFF shows the empty panel; LA2A there chains a second unit
     auto* slotBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 2 && s.getHeight() < 60 && s.getWidth() > 200; });
     if (slotBox != nullptr) { slotBox->pick (1); pump (30); }
-    check (proc.uiSlot.load() == 1 && modelBox != nullptr && modelBox->getSelected() == 5, "SLOT B shows OFF");
+    check (proc.uiSlot.load() == 1 && modelBox != nullptr && modelBox->getSelected() == cc::kNumModels, "SLOT B shows OFF");
     shoot ("cc_slot_b_empty.png", 10);
     if (modelBox != nullptr) { modelBox->pick (1); pump (30); }
     check (juce::roundToInt (get (ParamIDs::modelB)) == 2, "LA2A in slot B");
