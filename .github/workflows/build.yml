@@ -17,8 +17,8 @@ jobs:
   mac:
     # The build is universal either way (one architecture cross-compiled); auval tests the runner's own slice.
     # GitHub's macOS pools have each dropped queued jobs ("not acquired by a hosted runner") at times: if this
-    # one does, try another of macos-26, macos-15 (Apple Silicon) or macos-15-intel
-    runs-on: macos-26
+    # one does, try another of macos-15-intel, macos-15 or macos-26 (Apple Silicon)
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
