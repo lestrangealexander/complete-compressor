@@ -110,8 +110,9 @@ int main (int argc, char** argv)
     auto* modelBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == cc::kNumModels + 1; });
     check (modelBox != nullptr && modelBox->getSelected() == 1, "MODEL shows LA2A chosen in slot A");
     check (modelBox != nullptr && modelBox->isCellEnabled (0) && modelBox->isCellEnabled (1) && modelBox->isCellEnabled (2)
-               && ! modelBox->isCellEnabled (3) && ! modelBox->isCellEnabled (5) && ! modelBox->isCellVisible (cc::kNumModels),
-           "1176, LA2A and LA3A available, 670 and 33609 greyed out (not built yet); OFF hidden in slot A");
+               && modelBox->isCellEnabled (4) && ! modelBox->isCellEnabled (3) && ! modelBox->isCellEnabled (5)
+               && ! modelBox->isCellVisible (cc::kNumModels),
+           "1176, LA2A, LA3A and TG available, 670 and 33609 greyed out (not built yet); OFF hidden in slot A");
     if (modelBox != nullptr) { modelBox->pick (3); pump (30); }
     check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "a click on a greyed-out model is ignored");
 
@@ -132,6 +133,45 @@ int main (int argc, char** argv)
     if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
     if (modelBox != nullptr) { modelBox->pick (1); pump (60); }
     check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "back to the LA2A");
+
+    // the TG: its own front panel; INPUT drives it, ATTACK and RELEASE read in the mode's times, its input gain
+    // toggle in ADV
+    if (modelBox != nullptr) { modelBox->pick (4); pump (60); }
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 4, "TG chosen in slot A");
+    set (ParamIDs::slotParam (0, "tg", "in"), 21.0f);
+    pump (120);
+    check (proc.getEngine().gainReductionDb (0) > 1.0f, "the TG limits the test programme (GR "
+                                                         + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
+    shoot ("cc_tg.png");
+    {
+        auto nearTg = [] (juce::Point<float> c, float x, float y) { return std::abs (c.x - x) < 3.0f && std::abs (c.y - y) < 3.0f; };
+        auto* tgRel = find<cc::ui::FaceKnob> (*ed, [&] (cc::ui::FaceKnob& k) { return k.isVisible() && nearTg (k.getKnobCentre(), 440.0f, 378.0f); });
+        check (tgRel != nullptr && tgRel->slider.getTextFromValue (tgRel->slider.getValue()).contains ("250 ms"),
+               "RELEASE reads 10 = 250 ms in LIMIT (" + (tgRel != nullptr ? tgRel->slider.getTextFromValue (tgRel->slider.getValue()) : juce::String()) + ")");
+        auto* tgMode = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& sg) { return sg.getNumCells() == 3 && sg.isVisible() && sg.getHeight() > 100; });
+        check (tgMode != nullptr && tgMode->getSelected() == 2, "MODE shows LIMIT");
+        if (tgMode != nullptr) { tgMode->pick (0); pump (30); }
+        check (juce::roundToInt (get (ParamIDs::slotParam (0, "tg", "mode"))) == 0, "COMP 1 selects compress mode");
+        check (tgRel != nullptr && tgRel->slider.getTextFromValue (tgRel->slider.getValue()).contains ("1.2 s"),
+               "... and RELEASE then reads COMP 1's time (" + (tgRel != nullptr ? tgRel->slider.getTextFromValue (tgRel->slider.getValue()) : juce::String()) + ")");
+        if (tgMode != nullptr) { tgMode->pick (2); pump (30); }
+        if (auto* thd = pill ("THD")) { click (*thd); pump (30); }
+        check (get (ParamIDs::slotParam (0, "tg", "thd")) > 0.5f, "THD engages THD mode");
+        for (int i = 0; i < 40; ++i) { runAudio (4); pump (5); }
+        check (proc.getEngine().gainReductionDb (0) < 0.5f, "THD mode: the limiter lets go at its release time (GR "
+                                                              + juce::String (proc.getEngine().gainReductionDb (0), 2) + " dB)");
+        shoot ("cc_tg_thd.png", 10);
+        if (auto* thd = pill ("THD")) { click (*thd); pump (30); }
+        if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+        if (auto* hi = pill ("HIGH")) { click (*hi); pump (30); }
+        check (juce::roundToInt (get (ParamIDs::slotParam (0, "tg", "high"))) == 1, "HIGH sets the TG's input gain toggle");
+        check (juce::roundToInt (get (ParamIDs::slotParam (0, "la2a", "voice"))) == 0, "... and leaves the LA2A's voice alone");
+        shoot ("cc_tg_adv.png");
+        if (auto* lo = pill ("LOW")) { click (*lo); pump (30); }
+        if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+    }
+    if (modelBox != nullptr) { modelBox->pick (1); pump (60); }
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "back to the LA2A again");
 
     // the LA2A's MODE box
     auto* modeBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 2 && s.getHeight() > 100; });

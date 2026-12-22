@@ -3,16 +3,19 @@
 //   cc_render in.wav out.wav [key=value ...]      process a file
 //   cc_render --cpu [key=value ...]                time 20 s of stereo noise at 48 kHz (or rate=...)
 //
-// keys: a=la2a|1176|la3a|off  la3a: pr gain mode range (0 = 30 dB, 1 = 50 dB) hf3 (0..100)
+// keys: a=la2a|1176|la3a|tg|off  la3a: pr gain mode range (0 = 30 dB, 1 = 50 dB) hf3 (0..100)
 //         b=off|la2a|1176  pr gain mode voice hf (slot A's LA2A)  bpr bgain bmode (slot B's)
 //       1176: in76 out76 (dial dB)  att76 (0 = off, 1..7)  rel76 (1..7)  ratio76 (0..4: 4, 8, 12, 20, all)
 //             trim76 (R86, 0..1)  qbias76 (rest loss dB); b-prefixed for slot B
+//       tg: intg (1..21)  outtg (-10..10 dB)  atttg (1..11)  reltg (1..21)  modetg (0 COMP 1, 1 COMP 2, 2 LIMIT)
+//           thdtg (0/1)  hightg (0 LOW, 1 HIGH)
 //       quality=0|1|2  render=0|1  mix out ag delta bypass stereo=0|1|2  schpf  extkey  cal  block
 //       aghold=<dB>  (start auto gain locked at this residual)   gainsched=<sec>:<key>=<value> (change mid-file)
 #include "../Source/engine/Engine.h"
 #include "../Source/models/La2a.h"
 #include "../Source/models/La3a.h"
 #include "../Source/models/M1176.h"
+#include "../Source/models/Tg.h"
 #include "WavIO.h"
 
 #include <atomic>
@@ -118,6 +121,25 @@ EngineParams paramsFrom (const std::map<std::string, std::string>& kv)
             v[m1176::DistTrim] = (float) num (kv, pre + "trim76", m1176::kTrimNull);
             v[m1176::QBias] = (float) num (kv, pre + "qbias76", 1.0);
         }
+        auto& st = p.slotParams[s][(int) ModelId::TG];
+        for (int c = 0; c < 2; ++c)
+        {
+            auto& v = st.ch[c];
+            v = tg::defaults();
+            const std::string pre = s == 0 ? "" : "b";
+            auto get = [&] (const char* k, double def)
+            {
+                const auto k2 = pre + k + "2";
+                return (float) (c == 1 && kv.count (k2) ? num (kv, k2, def) : num (kv, pre + k, def));
+            };
+            v[tg::Input] = get ("intg", v[tg::Input]);
+            v[tg::Output] = get ("outtg", v[tg::Output]);
+            v[tg::Attack] = get ("atttg", v[tg::Attack]);
+            v[tg::Release] = get ("reltg", v[tg::Release]);
+            v[tg::Mode] = get ("modetg", v[tg::Mode]);
+            v[tg::Thd] = get ("thdtg", v[tg::Thd]);
+            v[tg::InputGain] = (float) num (kv, pre + "hightg", 0.0);
+        }
     }
     p.quality = (int) num (kv, "quality", 1);
     p.renderQuality = (int) num (kv, "quality", 1);
@@ -192,6 +214,11 @@ int main (int argc, char** argv)
                 for (auto& sp : p.slotParams[0][(int) ModelId::LA3A].ch) { sp[la3a::Range] = 1.0f - sp[la3a::Range]; sp[la3a::Mode] = 1.0f - sp[la3a::Mode]; sp[la3a::HfContour] = 100.0f - sp[la3a::HfContour]; }
                 run (60);
                 p.slotModel[1] = ModelId::LA3A; run (60);
+                p.slotModel[0] = ModelId::TG; run (60);
+                for (auto& sp : p.slotParams[0][(int) ModelId::TG].ch) { sp[tg::Mode] = 2.0f - sp[tg::Mode]; sp[tg::Thd] = 1.0f - sp[tg::Thd]; sp[tg::Input] = 21.0f; sp[tg::InputGain] = 1.0f - sp[tg::InputGain]; }
+                run (60);
+                p.slotModel[1] = ModelId::TG; p.scHpfHz = 90.0f; run (60);
+                p.scHpfHz = 0.0f;
                 p.slotModel[0] = ModelId::LA2A; p.slotModel[1] = ModelId::Off; run (60);
                 p.stereo = StereoMode::MidSide; run (60);
                 p.stereo = StereoMode::Dual; run (60);

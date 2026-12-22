@@ -5,11 +5,46 @@ slots: 1176 (Blackface LN), LA2A, LA3A, 670 and TG (the Chandler TG12413 Zener L
 follows its real circuit stage by stage, is oversampled with linear-phase filters at a constant latency,
 and is tuned to measurements of the hardware.
 
-**Status: phase 3.** The plugin shell, the LA2A, the 1176 and the LA3A are built. The 670, TG and the Neve
+**Status: phase 4.** The plugin shell, the LA2A, the 1176, the LA3A and the TG are built. The 670 and the Neve
 33609 are greyed out on the faceplate until their phases arrive. The LA2A is fitted to recordings of
 a real Teletronix LA-2A (the SignalTrain data set, below); its vintage voice is the default and the
 reissue voice is in the advanced panel. The 1176 is derived from UREI's Rev D schematic, checked stage
 by stage against a circuit simulation and tuned to published measurements of a vintage Blackface.
+
+### What the TG models (v0.5)
+
+Chandler's TG12413 Zener Limiter is EMI's zener limiter with new controls around it, and Chandler doesn't
+publish its circuit. The model is EMI's own TG12413 board, from its circuit diagram (TG12413 D101, with every
+value) and EMI's description of it, with Chandler's controls on it. Everything in the signal path except phase:
+
+- **The gain cell as drawn**: EMI's L pad (R78, R79, with C24 and R80 lifting the top slightly), VT1, then the
+  VT5 / VT6 long-tailed pair with 3k9 in each emitter and two HS2051 zeners (5.1 V, matched pairs) in each
+  collector, the tail being the control current. A zener's voltage goes as the log of its current, so its
+  impedance and the cell's gain go inversely as the current. A big signal expands on the zener side while the
+  pair's junctions compress it a little on the input side: a sine "triangulates", as Chandler puts it, rather
+  than clipping. The pairs are matched to within a fraction of a percent: a trace of even order.
+- **VT8 / VT10** (+7 dB, rejecting the control's push-push), OUTPUT (EMI's S3: ±10 dB in 1 dB steps) and the
+  virtual-earth line amplifier (+14 dB, its class-A swing); transformers with core saturation and hysteresis.
+- **The detector as built** (after the cell: a feedback limiter): VT2 / VT3 (+9 dB), C2 / C6, VT13 / VT14
+  whose collectors must swing past a back-off before VT15 conducts (computed from the drawing: about 7.5 V in
+  LIMIT, 3 V in COMPRESS), the VT16 / VT17 virtual-earth amplifier (3 dB; in LIMIT R39 and three diodes take it
+  to about 20 dB, rounding the knee), D11 into C18 through the attack resistor, discharged through the release
+  resistor. Then VT24: 0.21 mA of control current per control volt, 1.2 mA per volt in the 8 dB overload
+  region (VT27), until VT24 saturates. COMPRESS comes out 2:1 from the circuit itself (the control voltage
+  follows the output, the gain falls as the current rises), steeper near its knee, and limits in the
+  overload region, as EMI says it does.
+- **Chandler's controls**: INPUT (21 steps; the dial's 1 to 11 on every other one), OUTPUT, ATTACK (11
+  positions, 2 is EMI's) and RELEASE (21, EMI's six among them) with Chandler's times for COMP 1, COMP 2 and
+  LIMIT, the THD toggle (the limiter disengaged, the signal still through the cell and every amplifier), and
+  the input gain toggle (LOW or HIGH, 6 dB more) in ADV. Chandler's own sidechain filter is left to SC HPF.
+
+Tuned to EMI's and Chandler's figures: THD mode 2 % at 0 dBu with INPUT full (and 0.045 % at the dial's 7,
+where Chandler marks .04 %); while limiting, 0.14–0.21 % up to 20 dB (EMI: normally under 0.2 %) and 0.5 % in
+the overload margin (EMI: about 0.5 %); LIMIT holds the output within 2 dB over 27 dB of limiting; flat to
+−0.1 dB at 20 kHz. Tools/tg/NOTES.md lists every source and derivation.
+
+Left out: noise and hum; Chandler's sidechain filter (SC HPF does that job). Open: at +4 to +5 dB in THD mode
+the model gives 6–7 % (Chandler: "around 5 %").
 
 ### What the LA3A models (v0.4)
 
@@ -137,17 +172,18 @@ Presets are stored in `~/Library/Audio/Presets/Sound Aquarium/Complete Compresso
 | 1176 · LA2A · LA3A · 670 · TG · 33609 | the unit in the slot shown (units still being built are greyed; slot B also has OFF). Changing it crossfades with the level matched, so it neither clicks nor jumps |
 | PEAK REDUCTION, GAIN, MODE | the LA2A's and the LA3A's own controls, as on the hardware |
 | INPUT, OUTPUT, ATTACK, RELEASE, RATIO | the 1176's own controls: dials marked in dB of attenuation (∞ to 0), ATTACK and RELEASE 1 (slowest) to 7 (fastest) with their nominal times, ATTACK OFF at the end of its travel, the ratio buttons and ALL (every button in) |
+| INPUT, OUTPUT, ATTACK, RELEASE, MODE, THD | the TG's own controls, all stepped: INPUT drives the limiter (there is no threshold), OUTPUT ±10 dB, ATTACK and RELEASE read in the chosen mode's times (a dot marks EMI's original release positions), COMP 1 / COMP 2 / LIMIT, and THD (the limiter off, the circuit's distortion driven by INPUT) |
 | GR / IN / OUT | what the meter shows: gain reduction, input or output VU |
-| ADV | calibration (0 VU = −18 dBFS by default), render quality, auto gain's held value with RELEARN, the LA2A's voice (vintage or reissue) and HF emphasis (the rear R37 trim), the LA3A's rear GAIN switch (30 dB with its pad in, the default for line level, or 50 dB) and HF contour (R28: up to about 10 dB more reduction at 15 kHz), and the 1176's internal R86 distortion trim and Q-bias. The arrow resets this panel |
-| SC HPF | 12 dB/oct high-pass on what the detector hears, 20 to 500 Hz, or OFF. Both units detect after their own gain cell, so the filter works on the signal ahead of the cell: it can't turn the cell's gain changes on a low note into edges the detector would answer with more reduction. Moving or switching it glides |
+| ADV | calibration (0 VU = −18 dBFS by default), render quality, auto gain's held value with RELEARN, the LA2A's voice (vintage or reissue) and HF emphasis (the rear R37 trim), the LA3A's rear GAIN switch (30 dB with its pad in, the default for line level, or 50 dB) and HF contour (R28: up to about 10 dB more reduction at 15 kHz), the 1176's internal R86 distortion trim and Q-bias, and the TG's input gain (LOW, or HIGH for 6 dB more drive). The arrow resets this panel |
+| SC HPF | 12 dB/oct high-pass on what the detector hears, 20 to 500 Hz, or OFF. Every unit detects after its own gain cell, so the filter works on the signal ahead of the cell: it can't turn the cell's gain changes on a low note into edges the detector would answer with more reduction. Moving or switching it glides |
 | STEREO | LINK: one detector for both channels. DUAL: independent channels. M/S: mid and side. When not linked, the panel header picks which channel's controls are shown, and the meter's second needle shows the other channel |
 | EXT KEY | the detector listens to the host's sidechain input (faint when the host sends none) |
 | MIX | parallel compression; 0 % is a bit-exact copy of the input |
-| AG | auto gain: learns over a few seconds of playback how much level the processing takes away, then holds it. It keeps its value with the session and with presets. With AG on, the LA2A's GAIN and the 1176's OUTPUT no longer change the level (their arcs turn yellow): they set how hard the amplifier is driven. After any change it holds the level at once by following the measured loss, until its new value is learned. It never makes up more than 40 dB in all (a level control turned right down falls silent, as on the hardware) and a guard keeps the output within 12 dB of the dry signal plus its make-up |
+| AG | auto gain: learns over a few seconds of playback how much level the processing takes away, then holds it. It keeps its value with the session and with presets. With AG on, the LA2A's GAIN and the 1176's and the TG's OUTPUT no longer change the level (their arcs turn yellow): they set how hard the amplifier is driven. After any change it holds the level at once by following the measured loss, until its new value is learned. It never makes up more than 40 dB in all (a level control turned right down falls silent, as on the hardware) and a guard keeps the output within 12 dB of the dry signal plus its make-up |
 | OUTPUT | trim after everything, −12 to +12 dB |
 | DELTA | plays only what the processing changes |
 | BYPASS | latency-matched, click-free bypass |
-| OS | playback quality: ECO, STD (default) or HQ. Offline renders use the render quality in ADV (HQ by default). The 1176 needs about twice the LA2A's processing at each setting |
+| OS | playback quality: ECO, STD (default) or HQ. Offline renders use the render quality in ADV (HQ by default). The 1176 and the TG need about twice the LA2A's processing at each setting |
 | MENU | presets, interface size; the version is shown at the top |
 
 Double-click a control to type a value; Alt/Option-click returns it to its default. The latency is

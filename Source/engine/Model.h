@@ -11,7 +11,10 @@ inline constexpr int kNumModels = 6;
 inline constexpr const char* kModelNames[kNumModels] = { "1176", "LA2A", "LA3A", "670", "TG", "33609" };
 
 /** True for the models built so far (the others are greyed out on the faceplate). */
-inline constexpr bool modelAvailable (ModelId m) noexcept { return m == ModelId::LA2A || m == ModelId::M1176 || m == ModelId::LA3A; }
+inline constexpr bool modelAvailable (ModelId m) noexcept
+{
+    return m == ModelId::LA2A || m == ModelId::M1176 || m == ModelId::LA3A || m == ModelId::TG;
+}
 
 /** A model's own controls, as plain values in the units shown on the faceplate. Each model documents its
     indices (La2a.h for the LA2A). */
@@ -95,6 +98,10 @@ inline double targetRateFor (ModelId m, int quality) noexcept
     // the LA3A: its solid-state amplifier meets its rail hard (read with ADAA), and its lamp driver too; ECO
     // differs from STD in how often the photocell is updated
     if (m == ModelId::LA3A) { constexpr double r[3] = { 176400.0, 176400.0, 352800.0 }; return r[quality]; }
+    // the TG: its zener cell's third harmonic must stay below the model's Nyquist even for a 15 kHz tone (at 2x
+    // it folds back into the detector and beats against the signal); ECO differs from STD in how finely the
+    // detector is stepped between samples
+    if (m == ModelId::TG) { constexpr double r[3] = { 176400.0, 176400.0, 352800.0 }; return r[quality]; }
     constexpr double r[3] = { 88200.0, 176400.0, 352800.0 };
     return r[quality];
 }

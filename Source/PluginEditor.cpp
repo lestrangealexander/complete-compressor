@@ -5,6 +5,7 @@
 #include "PluginEditor.h"
 #include "ParamText.h"
 #include "models/M1176.h"
+#include "models/Tg.h"
 
 using namespace cc::ui;
 
@@ -75,13 +76,16 @@ public:
     void setModelRows (cc::ModelId m)
     {
         rows = m;
-        const bool la2a = m == cc::ModelId::LA2A, la3a = m == cc::ModelId::LA3A, m76 = m == cc::ModelId::M1176;
-        for (auto* c : std::initializer_list<juce::Component*> { &hf, &vintage, &reissue }) c->setVisible (la2a || la3a);
-        // the LA3A's rear GAIN switch takes the LA2A's voice chips
-        vintage.setButtonText (la3a ? "30 dB" : "VINTAGE");
-        reissue.setButtonText (la3a ? "50 dB" : "REISSUE");
-        vintage.setTooltip (la3a ? "The rear GAIN switch at 30 dB: its pad in, for line-level sources (the default)" : "The 1960s Teletronix voice");
-        reissue.setTooltip (la3a ? "The rear GAIN switch at 50 dB: no pad (UREI: for sources under 0 dBm)" : "The modern UA reissue voice: a little cleaner and brighter");
+        const bool la2a = m == cc::ModelId::LA2A, la3a = m == cc::ModelId::LA3A, m76 = m == cc::ModelId::M1176, tg = m == cc::ModelId::TG;
+        for (auto* c : std::initializer_list<juce::Component*> { &vintage, &reissue }) c->setVisible (la2a || la3a || tg);
+        hf.setVisible (la2a || la3a);
+        // the LA3A's rear GAIN switch and the TG's input gain toggle take the LA2A's voice chips
+        vintage.setButtonText (la3a ? "30 dB" : (tg ? "LOW" : "VINTAGE"));
+        reissue.setButtonText (la3a ? "50 dB" : (tg ? "HIGH" : "REISSUE"));
+        vintage.setTooltip (la3a ? "The rear GAIN switch at 30 dB: its pad in, for line-level sources (the default)"
+                                 : (tg ? "Input gain LOW: 1200 ohm, a softer drive (Chandler: 6 dB over the TG12413's unity input)" : "The 1960s Teletronix voice"));
+        reissue.setTooltip (la3a ? "The rear GAIN switch at 50 dB: no pad (UREI: for sources under 0 dBm)"
+                                 : (tg ? "Input gain HIGH: 300 ohm, 6 dB more drive into the limiter (like the RS168 prototype's)" : "The modern UA reissue voice: a little cleaner and brighter"));
         hf.setTooltip (la3a ? "The LA3A's rear HF contour (R28): more gain reduction above 1 kHz, about 10 dB more at 15 kHz fully up. Drag, or double-click to type"
                             : "The LA2A's rear R37 trim: high-frequency emphasis in the sidechain. Drag, or double-click to type");
         for (auto* c : std::initializer_list<juce::Component*> { &trim, &qbias }) c->setVisible (m76);
@@ -128,14 +132,14 @@ public:
         g.setColour (col::white);
         g.fillRoundedRectangle (b, 14.0f);
         drawText (g, "ADVANCED", 16.0f, 13.0f + 12.5f * 0.95f, font (Weight::Bold, 12.5f, 2.2f), col::ink, Anchor::Start);
-        const bool la2a = rows == cc::ModelId::LA2A, la3a = rows == cc::ModelId::LA3A, m76 = rows == cc::ModelId::M1176;
-        const bool extras = la2a || la3a || m76;
-        const char* labels[] = { "CALIBRATION", "RENDER", "AG", la2a ? "VOICE" : (la3a ? "GAIN RANGE" : (m76 ? "DIST TRIM" : "MODEL")),
+        const bool la2a = rows == cc::ModelId::LA2A, la3a = rows == cc::ModelId::LA3A, m76 = rows == cc::ModelId::M1176, tg = rows == cc::ModelId::TG;
+        const bool extras = la2a || la3a || m76 || tg;
+        const char* labels[] = { "CALIBRATION", "RENDER", "AG", la2a ? "VOICE" : (la3a ? "GAIN RANGE" : (m76 ? "DIST TRIM" : (tg ? "INPUT GAIN" : "MODEL"))),
                                  la2a ? "HF EMPHASIS" : (la3a ? "HF CONTOUR" : (m76 ? "Q-BIAS" : "")) };
         for (int i = 0; i < 5; ++i)
         {
             const float top = 42.0f + 40.0f * (float) i;
-            if (i == 4 && ! extras) break;
+            if (i == 4 && (! extras || tg)) break;
             g.setColour (col::yellowLn);
             g.fillRect (14.0f, top, 202.0f, 1.5f);
             drawText (g, labels[i], 14.0f, top + 20.0f + 10.5f * 0.36f, font (Weight::Bold, 10.5f, 1.5f), col::ink, Anchor::Start);
@@ -249,6 +253,34 @@ public:
         relKnob.slider.setTooltip ("RELEASE: 1 slowest (1.1 s) to 7 fastest (50 ms)");
         attKnob.slider.setTooltip (juce::String::fromUTF8 ("ATTACK: 1 slowest (800 \xc2\xb5s) to 7 fastest (20 \xc2\xb5s). Fully left clicks into OFF: no compression, just the amplifiers"));
         for (auto* k : { &inKnob, &outKnob, &attKnob, &relKnob })
+            k->slider.onDoubleClick = [this, k]
+            {
+                if (auto* prm = paramOf (*k)) openEntry (*prm, k->getKnobCentre(), 110);
+            };
+
+        // ---- the TG
+        for (auto* k : { &tgIn, &tgOut, &tgAtt, &tgRel })
+            addAndMakeVisible (k);
+        tgIn.placeAt (115.0f, 290.0f);
+        tgOut.placeAt (610.0f, 290.0f);
+        tgAtt.placeAt (440.0f, 232.0f);
+        tgRel.placeAt (440.0f, 378.0f);
+        addAndMakeVisible (tgModeBox);
+        tgModeBox.setBounds (222, 178, 118, 212);
+        tgModeBox.setCellEnabled (0, true, "COMP 1: EMI's 2:1 compressor (the circuit's own curve), slow times");
+        tgModeBox.setCellEnabled (1, true, "COMP 2: COMP 1's curve with faster times, near LIMIT's");
+        tgModeBox.setCellEnabled (2, true, "LIMIT: EMI's limiter, its knee rounded by three diodes; 8 ms attack at position 2");
+        tgModeBox.onPick = [this] (int i) { if (tgModeParam != nullptr) setPlain (*tgModeParam, (float) i); };
+        addAndMakeVisible (tgThd);
+        tgThd.setBounds (222, 404, 118, 40);
+        tgThd.setClickingTogglesState (true);
+        tgThd.setTooltip ("THD: the limiter disengaged; the signal still runs through the zener cell and every amplifier. "
+                          "INPUT drives the distortion: about 2 % at 0 dBu with INPUT full (Chandler's marks: .04 % at 7, 2 % at 11)");
+        tgIn.slider.setTooltip ("INPUT: drives the limiter (there is no threshold control). 21 steps, the dial's 1 to 11 on every other one; "
+                                "2 dB apart at the top, 3 dB below 6. Double-click to type a level in dB or a dial number");
+        tgAtt.slider.setTooltip ("ATTACK: 11 positions; 2 is EMI's original. The time shown is the detector's for the mode chosen");
+        tgRel.slider.setTooltip ("RELEASE: 21 positions; EMI's six originals are 3, 6, 10, 15, 18 and 21 (shown with a dot after the time)");
+        for (auto* k : { &tgIn, &tgOut, &tgAtt, &tgRel })
             k->slider.onDoubleClick = [this, k]
             {
                 if (auto* prm = paramOf (*k)) openEntry (*prm, k->getKnobCentre(), 110);
@@ -438,6 +470,55 @@ public:
                 if (kRatioOfCell[i] == r) ratioBox.setSelected (i);
         });
         ratioAtt->sendInitialUpdate();
+
+        // the TG's controls likewise (its input gain toggle belongs to the unit, on the voice chips)
+        const bool tg = shown == cc::ModelId::TG;
+        for (auto* c : std::initializer_list<juce::Component*> { &tgIn, &tgOut, &tgAtt, &tgRel, &tgModeBox, &tgThd })
+            c->setVisible (tg);
+        const auto idTg = [slot, ch] (const char* control, bool perChannel)
+        { return ParamIDs::slotParam (slot, "tg", control, perChannel ? ch : 0); };
+        tgInParam = &param (proc, idTg ("in", true));
+        tgOutParam = &param (proc, idTg ("out", true));
+        tgAttParam = &param (proc, idTg ("att", true));
+        tgRelParam = &param (proc, idTg ("rel", true));
+        tgModeParam = &param (proc, idTg ("mode", true));
+        tgThdParam = &param (proc, idTg ("thd", true));
+        tgInAtt.reset(); tgOutAtt.reset(); tgAttAtt.reset(); tgRelAtt.reset(); tgModeAtt.reset(); tgThdAtt.reset();
+        tgInAtt = std::make_unique<juce::SliderParameterAttachment> (*tgInParam, tgIn.slider);
+        tgOutAtt = std::make_unique<juce::SliderParameterAttachment> (*tgOutParam, tgOut.slider);
+        tgAttAtt = std::make_unique<juce::SliderParameterAttachment> (*tgAttParam, tgAtt.slider);
+        tgRelAtt = std::make_unique<juce::SliderParameterAttachment> (*tgRelParam, tgRel.slider);
+        tgThdAtt = std::make_unique<juce::ButtonParameterAttachment> (*tgThdParam, tgThd);
+        // ATTACK and RELEASE read in the chosen mode's times
+        tgAtt.slider.textFromValueFunction = [this] (double v)
+        {
+            const int p = juce::jlimit (1, cc::tg::kAttackSteps, juce::roundToInt (v));
+            return juce::String (p) + juce::String::fromUTF8 (" \xc2\xb7 ") + tgTime (cc::tg::kAttackMs[tgMode()][p - 1]);
+        };
+        tgRel.slider.textFromValueFunction = [this] (double v)
+        {
+            const int p = juce::jlimit (1, cc::tg::kReleaseSteps, juce::roundToInt (v));
+            return juce::String (p) + juce::String::fromUTF8 (" \xc2\xb7 ") + tgTime (cc::tg::kReleaseMs[tgMode()][p - 1])
+                   + (cc::tg::whiteRelease (p) ? juce::String::fromUTF8 (" \xe2\x80\xa2") : juce::String());
+        };
+        tgModeAtt = std::make_unique<juce::ParameterAttachment> (*tgModeParam, [this] (float v)
+        {
+            tgModeBox.setSelected (juce::jlimit (0, 2, juce::roundToInt (v)));
+            tgAtt.repaint();
+            tgRel.repaint();
+        });
+        tgModeAtt->sendInitialUpdate();
+        if (tg) voiceParam = &param (proc, idTg ("high", false));
+        if (tg)
+        {
+            voiceAtt.reset();
+            voiceAtt = std::make_unique<juce::ParameterAttachment> (*voiceParam, [this] (float v)
+            {
+                adv.setVoice (juce::roundToInt (v));
+                repaint (kPanel.toNearestInt());
+            });
+            voiceAtt->sendInitialUpdate();
+        }
         adv.setModelRows (shown);
         refreshMakeup();
         repaint();
@@ -454,6 +535,9 @@ public:
         outKnob.setValueColour (agOn ? col::yellow : col::white);
         outKnob.slider.setTooltip (agOn ? "AG is on: it holds the level, so OUTPUT sets how hard the line amplifier is driven. Double-click to type"
                                         : "OUTPUT: the line amplifier's level. Double-click to type");
+        tgOut.setValueColour (agOn ? col::yellow : col::white);
+        tgOut.slider.setTooltip (agOn ? "AG is on: it holds the level, so OUTPUT (S3, +-10 dB in 1 dB steps) sets how hard the line amplifier is driven. Double-click to type"
+                                      : "OUTPUT: S3, +-10 dB in 1 dB steps into the line amplifier. Double-click to type");
     }
 
     juce::RangedAudioParameter* paramOf (const FaceKnob& k) const
@@ -462,7 +546,24 @@ public:
         if (&k == &outKnob) return outParam;
         if (&k == &attKnob) return attParam;
         if (&k == &relKnob) return relParam;
+        if (&k == &tgIn) return tgInParam;
+        if (&k == &tgOut) return tgOutParam;
+        if (&k == &tgAtt) return tgAttParam;
+        if (&k == &tgRel) return tgRelParam;
         return nullptr;
+    }
+
+    int tgMode() const
+    {
+        return tgModeParam != nullptr ? juce::jlimit (0, 2, juce::roundToInt (tgModeParam->convertFrom0to1 (tgModeParam->getValue()))) : 2;
+    }
+
+    static juce::String tgTime (float ms)
+    {
+        if (ms < 1000.0f) return juce::String (juce::roundToInt (ms)) + " ms";
+        // seconds as the panel prints them: 1, 1.2, 1.25
+        const int cs = juce::roundToInt (ms / 10.0f);
+        return juce::String (cs / 100) + (cs % 100 == 0 ? juce::String() : "." + (cs % 10 == 0 ? juce::String ((cs % 100) / 10) : juce::String (cs % 100).paddedLeft ('0', 2))) + " s";
     }
 
     cc::ModelId rawModel (int slot) const
@@ -519,6 +620,12 @@ public:
         {
             const int r = voiceParam != nullptr ? juce::roundToInt (voiceParam->convertFrom0to1 (voiceParam->getValue())) : 0;
             drawText (g, juce::String::fromUTF8 ("GAIN \xc2\xb7 ") + (r == 0 ? "30 dB" : "50 dB"), 370.0f, 395.0f,
+                      font (Weight::Bold, 11.0f, 1.6f), col::ink.withAlpha (0.75f));
+        }
+        else if (m == cc::ModelId::TG)
+        {
+            const int hi = voiceParam != nullptr ? juce::roundToInt (voiceParam->convertFrom0to1 (voiceParam->getValue())) : 0;
+            drawText (g, juce::String::fromUTF8 ("INPUT GAIN \xc2\xb7 ") + (hi == 0 ? "LOW" : "HIGH"), 281.0f, 462.0f,
                       font (Weight::Bold, 11.0f, 1.6f), col::ink.withAlpha (0.75f));
         }
         else if (m == cc::ModelId::LA2A)
@@ -626,6 +733,22 @@ public:
     FaceKnob relKnob { "RELEASE", FaceKnob::Size::Small, false, { { 0.0f, "1" }, { 1.0f / 6.0f, "2" }, { 2.0f / 6.0f, "3" }, { 0.5f, "4" },
                                                                   { 4.0f / 6.0f, "5" }, { 5.0f / 6.0f, "6" }, { 1.0f, "7" } } };
     Segments ratioBox { { "20", "12", "8", "4", "ALL" }, { true, "RATIO", 32.0f, 18.0f, 2.0f, 12.5f, 2.2f } };
+
+    FaceKnob tgIn { "INPUT", FaceKnob::Size::Big, false, { { 0.0f, "1" }, { 0.2f, "3" }, { 0.4f, "5" }, { 0.6f, "7" }, { 0.8f, "9" }, { 1.0f, "11" } }, 21 };
+    FaceKnob tgOut { "OUTPUT", FaceKnob::Size::Big, true, { { 0.0f, minus() + "10" }, { 0.25f, minus() + "5" }, { 0.5f, "0" }, { 0.75f, "+5" }, { 1.0f, "+10" } }, 21 };
+    FaceKnob tgAtt { "ATTACK", FaceKnob::Size::Small, false, { { 0.0f, "1" }, { 0.2f, "3" }, { 0.4f, "5" }, { 0.6f, "7" }, { 0.8f, "9" }, { 1.0f, "11" } }, 11 };
+    FaceKnob tgRel { "RELEASE", FaceKnob::Size::Small, false, { { 0.0f, "1" }, { 0.25f, "6" }, { 0.5f, "11" }, { 0.75f, "16" }, { 1.0f, "21" } }, 21 };
+    Segments tgModeBox { { "COMP 1", "COMP 2", "LIMIT" }, { true, "MODE", 32.0f, 15.0f, 1.6f, 12.5f, 2.2f } };
+    OutlinePill tgThd { "THD", 13.0f, 2.2f, 3.0f };
+    juce::RangedAudioParameter* tgInParam = nullptr;
+    juce::RangedAudioParameter* tgOutParam = nullptr;
+    juce::RangedAudioParameter* tgAttParam = nullptr;
+    juce::RangedAudioParameter* tgRelParam = nullptr;
+    juce::RangedAudioParameter* tgModeParam = nullptr;
+    juce::RangedAudioParameter* tgThdParam = nullptr;
+    std::unique_ptr<juce::SliderParameterAttachment> tgInAtt, tgOutAtt, tgAttAtt, tgRelAtt;
+    std::unique_ptr<juce::ParameterAttachment> tgModeAtt;
+    std::unique_ptr<juce::ButtonParameterAttachment> tgThdAtt;
 
     CompVu vu;
     RoundButton advButton { "ADV", true, 12.0f, 1.0f };

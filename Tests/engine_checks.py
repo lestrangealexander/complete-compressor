@@ -4,6 +4,7 @@
   python3 Tests/engine_checks.py [latency] [null] [alias] [thd] [clicks] [autogain] [all]
   the 1176: [latency76] [null76] [alias76] [thd76] [clicks76] [autogain76] [cpu76] (or all76)
   the LA3A: [latency3a] [null3a] [fr3a] [thd3a] [alias3a] [clicks3a] [autogain3a] [cpu3a] (or all3a)
+  the TG: [latencytg] [nulltg] [frtg] [thdtg] [statictg] [timetg] [aliastg] [clickstg] [autogaintg] [cputg] (or alltg)
 
 Each check prints its numbers and PASS/FAIL against the spec's bar."""
 import os, subprocess, sys, tempfile
@@ -614,17 +615,250 @@ def cpu3a():
     return True
 
 
+# ---------------------------------------------------------------- the TG
+TG = dict(a='tg')
+
+
+def latencytg():
+    print('latency (TG): no gain reduction, the model is phase-linear (its filters are linear-phase FIRs)')
+    ok = True
+    for fs in (44100, 48000, 96000):
+        n = int(fs * 0.25)
+        for q in (0, 1, 2):
+            x = np.zeros((n, 2)); x[n // 4, :] = 0.01
+            y, _ = render(x, fs, thdtg=1, ag=0, quality=q, keeplatency=1, **TG)
+            H = np.fft.rfft(y[:, 0], 1 << 20); X = np.fft.rfft(x[:, 0], 1 << 20)
+            f = np.fft.rfftfreq(1 << 20, 1 / fs)
+            sel = (f > 200) & (f < 2000)
+            ph = np.unwrap(np.angle(H[sel] / X[sel]))
+            gd = -np.polyfit(2 * np.pi * f[sel], ph, 1)[0] * fs
+            k16 = np.argmin(np.abs(f - 16000))
+            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * LAT / fs)))
+            us = (gd - LAT) / fs * 1e6
+            ok &= check(f'{fs} Hz q{q}', -1.0 < us < 2.0 and abs(ph16) < 1.0, f'{gd:.3f} samples: {us:+.2f} us; phase at 16 kHz {ph16:+.2f} deg')
+    return ok
+
+
+def nulltg():
+    print('null (TG): MIX 0 % and BYPASS are bit-exact copies of the delayed input')
+    ok = True
+    rng = np.random.default_rng(3)
+    x = rng.normal(0, 0.2, (48000, 2)).astype(np.float32).astype(np.float64)
+    for kw in ({'mix': 0}, {'bypass': 1}):
+        y, _ = render(x, 48000, intg=21, **kw, **TG)
+        d = np.max(np.abs(y - x))
+        ok &= check(str(kw), d == 0.0, f'max |out - in| = {d:.3g}')
+    return ok
+
+
+def frtg():
+    print('frequency response (TG): no gain reduction (THD on), -20 VU in; EMI\'s board is flat by design (its pad\'s lift')
+    print('  offsets the amplifiers\' top), Chandler gives no figure: +-0.5 dB 20 Hz - 20 kHz')
+    fs = 48000
+    ref = None
+    worst = 0.0
+    for f0 in (1000, 20, 50, 100, 5000, 10000, 15000, 20000):
+        y, _ = render(_tone(fs, f0, -20, 2.0), fs, thdtg=1, ag=0, **TG)
+        lv = _level_vu(y, fs, 1.0, 1.9)
+        if ref is None: ref = lv; continue
+        worst = max(worst, abs(lv - ref))
+        print(f'    {f0:5d} Hz: {lv - ref:+.2f} dB')
+    return check('flat within 0.5 dB', worst <= 0.5, f'worst {worst:.2f} dB')
+
+
+def _thd_of(y, fs, f0, a=2.0, b=3.0, nh=12):
+    seg = y[int(a * fs):int(b * fs) - 1, 0]
+    w = np.blackman(len(seg)); S = np.abs(np.fft.rfft(seg * w)); f = np.fft.rfftfreq(len(seg), 1 / fs)
+    fund = S[np.argmin(np.abs(f - f0))]
+    h = np.array([S[np.argmin(np.abs(f - k * f0))] / fund for k in range(2, nh + 1) if k * f0 < fs / 2])
+    return 100 * np.sqrt(np.sum(h ** 2)), h
+
+
+def thdtg():
+    print('thd (TG): Chandler, THD mode: about 2 % at unity (0 dBu) with INPUT full, around 5 % at +4-5 dB; the INPUT dial\'s')
+    print('  ".04 %" mark at 7 (position 13). EMI: limiting, under 0.2 % in the normal range at 1 kHz, about 0.5 % in the')
+    print('  8 dB overload margin')
+    fs = 48000
+    ok = True
+    y, _ = render(_tone(fs, 1000, -4, 3.0), fs, intg=21, thdtg=1, ag=0, **TG)
+    d, _ = _thd_of(y, fs, 1000)
+    ok &= check('THD mode, 0 dBu, INPUT full, LOW', 1.7 <= d <= 2.3, f'THD {d:.2f} %')
+    for lv in (0.0, 0.5):
+        y, _ = render(_tone(fs, 1000, lv, 3.0), fs, intg=21, thdtg=1, ag=0, **TG)
+        d, _ = _thd_of(y, fs, 1000)
+        print(f'  INFO  THD mode, +{lv + 4:.1f} dBu: THD {d:.2f} % (Chandler: around 5 %)')
+    y, _ = render(_tone(fs, 1000, -4, 3.0), fs, intg=13, thdtg=1, ag=0, **TG)
+    d, _ = _thd_of(y, fs, 1000)
+    ok &= check('THD mode, 0 dBu, INPUT 13 (the dial\'s 7)', 0.025 <= d <= 0.06, f'THD {d:.3f} %')
+    worst = 0.0
+    for lv in (-10, -6, -2, 2, 6):
+        y, out = render(_tone(fs, 1000, lv, 3.0), fs, intg=21, reltg=10, ag=0, **TG)
+        d, _ = _thd_of(y, fs, 1000)
+        gr = float(out.split('gr_last ')[1].split()[0])
+        print(f'    LIMIT, {lv + 4:+d} dBu in, {gr:.1f} dB of limiting: THD {d:.3f} %')
+        if gr < 20.0: worst = max(worst, d)
+    ok &= check('LIMIT, normal range (release 250 ms)', worst < 0.25, f'worst {worst:.3f} %')
+    y, out = render(_tone(fs, 1000, 10, 3.0), fs, intg=21, reltg=6, ag=0, **TG)
+    d, _ = _thd_of(y, fs, 1000)
+    gr = float(out.split('gr_last ')[1].split()[0])
+    print(f'  INFO  LIMIT, {gr:.1f} dB (the overload margin), release 100 ms: THD {d:.2f} %')
+    return ok
+
+
+def statictg():
+    print('static (TG): LIMIT holds the output within 2.5 dB over 20 dB of limiting; COMP 1 is EMI\'s 2:1 COMPRESS: its slope')
+    print('  falls toward 2:1 as the reduction grows, and past 20 dB (the overload region) it limits, as EMI says it does')
+    fs = 48000
+    ok = True
+
+    def curve(mode, levels):
+        res = []
+        for lv in levels:
+            y, out = render(_tone(fs, 1000, lv, 6.0), fs, intg=21, modetg=mode, reltg=10, ag=0, **TG)
+            res.append((lv, _level_vu(y, fs, 5.0, 5.9), float(out.split('gr_last ')[1].split()[0])))
+        return res
+
+    lim = curve(2, (-6, 4, 14))
+    rise = lim[-1][1] - lim[0][1]
+    for lv, o, g in lim: print(f'    LIMIT {lv + 4:+d} dBu in: {o + 4:+.2f} dBu out, {g:.1f} dB')
+    ok &= check('LIMIT', rise < 2.5 and lim[-1][2] > 15.0, f'output rises {rise:.2f} dB while the reduction goes {lim[0][2]:.1f} -> {lim[-1][2]:.1f} dB')
+    comp = curve(0, (-14, -6, 2, 10))
+    for lv, o, g in comp: print(f'    COMP 1 {lv + 4:+d} dBu in: {o + 4:+.2f} dBu out, {g:.1f} dB')
+    s1 = 8.0 / (comp[1][1] - comp[0][1]); s2 = 8.0 / (comp[2][1] - comp[1][1]); s3 = 8.0 / (comp[3][1] - comp[2][1])
+    ok &= check('COMP 1', 2.0 <= s2 <= s1 <= 4.5 and s3 > s2, f'slope {s1:.2f}:1, {s2:.2f}:1, then {s3:.2f}:1 in the overload region')
+    return ok
+
+
+def timetg():
+    print('time (TG): a 10 dB step into LIMIT and back; the detector\'s RC times are Chandler\'s tables, inside a feedback loop')
+    fs = 48000
+    ok = True
+    for att, rel, mode in ((2, 10, 2), (2, 18, 2), (6, 10, 0)):
+        x = _tone(fs, 1000, -10, 6.0)
+        x[int(2 * fs):int(4 * fs)] *= 10 ** (10 / 20)
+        y, _ = render(x, fs, intg=21, atttg=att, reltg=rel, modetg=mode, ag=0, **TG)
+        env = np.sqrt(np.convolve(y[:, 0] ** 2, np.ones(48) / 48, 'same'))
+        def t_to(a, frac, rising):
+            seg = env[int(a * fs):]
+            target0, target1 = seg[0], env[int((a + 1.9) * fs)]
+            thr = target0 + frac * (target1 - target0)
+            idx = np.argmax(seg <= thr) if rising else np.argmax(seg >= thr)
+            return idx / fs * 1000
+        pk = 20 * np.log10(env[int(2 * fs):int(2.2 * fs)].max() / env[int(3.8 * fs)])
+        a90 = t_to(2.0 + 0.001, 0.9, True)
+        r50 = t_to(4.0 + 0.001, 0.5, False)
+        m = ['COMP 1', 'COMP 2', 'LIMIT'][mode]
+        print(f'  INFO  {m} attack {att} ({tgAttack[mode][att - 1]} ms), release {rel} ({tgRelease[mode][rel - 1]} ms): overshoot {pk:.1f} dB, settles 90 % in {a90:.1f} ms, recovers half in {r50:.0f} ms')
+    return ok
+
+
+tgAttack = [[28, 47, 68, 100, 125, 210, 285, 350, 425, 495, 570], [10, 16, 24, 36, 50, 75, 100, 125, 150, 175, 200],
+            [5, 8, 12, 18, 25, 37, 50, 62, 75, 87, 100]]
+tgRelease = [[60, 125, 250, 375, 425, 545, 700, 850, 1000, 1200, 1600, 2000, 2250, 2500, 2800, 3500, 4250, 5000, 7100, 8500, 10000],
+             [20, 50, 100, 130, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1250, 1500, 2000, 2500, 3000, 4000],
+             [10, 25, 50, 65, 75, 100, 125, 150, 200, 250, 300, 350, 400, 450, 500, 625, 750, 1000, 1250, 1500, 2000]]
+
+
+def aliastg():
+    print('alias (TG): worst non-harmonic component re the tone; 5-15 dB of limiting or compression, outputs under the')
+    print('  line amplifier\'s swing; THD mode driven hard listed for information')
+    ok = True
+    bars = {0: -85.0, 1: -100.0, 2: -120.0}
+
+    def worst_of(fs, q, settings):
+        worst = -999.0
+        for f0 in (4999, 9973, 14983):
+            for intg, lvl, mode, thd, outtg in settings:
+                y, _ = render(_tone(fs, f0, lvl, 2.0), fs, intg=intg, modetg=mode, thdtg=thd, outtg=outtg, ag=0, quality=q, **TG)
+                seg = y[fs // 2:fs // 2 + fs, 0]
+                w = np.kaiser(len(seg), 30.0)
+                S = np.abs(np.fft.rfft(seg * w)); f = np.fft.rfftfreq(len(seg), 1 / fs)
+                S /= S.max()
+                harm = np.zeros_like(f, dtype=bool)
+                for k in range(1, 60):
+                    harm |= np.abs(f - k * f0) < 20
+                harm |= (f < 25) | (f > 20000)
+                worst = max(worst, 20 * np.log10(S[~harm].max() + 1e-20))
+        return worst
+
+    normal = ((21, 0, 2, 0, 0), (17, 4, 2, 0, 6), (21, 4, 0, 0, 0), (19, 6, 1, 0, 0))
+    for fs in (44100, 48000):
+        for q in (0, 1, 2):
+            w = worst_of(fs, q, normal)
+            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', w < bars[q], f'worst alias {w:.1f} dB (bar {bars[q]:.0f})')
+    for q in (0, 1, 2):
+        w = worst_of(48000, q, ((21, -4, 2, 1, -10),))
+        print(f'  INFO  48000 Hz {["ECO", "STD", "HQ"][q]}, THD mode at 2 %: worst alias {w:.1f} dB')
+    return ok
+
+
+def clickstg():
+    print('clicks (TG): settings switched during a 220 Hz tone; the largest second difference stays under 4x its steady value')
+    fs = 48000
+    x2 = _tone(fs, 220, 2, 4.0)
+    x2[:, 1] *= 0.9
+    ok = True
+    for name, change in (('INPUT 15 -> 21', 'intg=21'), ('INPUT 15 -> 1', 'intg=1'), ('OUTPUT 0 -> +10', 'outtg=10'),
+                         ('OUTPUT 0 -> -10', 'outtg=-10'), ('ATTACK 2 -> 11', 'atttg=11'), ('RELEASE 10 -> 1', 'reltg=1'),
+                         ('MODE LIMIT -> COMP 1', 'modetg=0'), ('THD on', 'thdtg=1'), ('LOW -> HIGH', 'hightg=1'),
+                         ('slot A TG -> LA2A', 'a=la2a'), ('slot A TG -> 1176', 'a=1176'), ('quality STD -> HQ', 'quality=2'),
+                         ('STEREO LINK -> DUAL', 'stereo=1'), ('SC HPF off -> 200 Hz', 'schpf=200'), ('AG off', 'ag=0')):
+        for ag in (1, 0):
+            if change == 'ag=0' and ag == 0: continue
+            y, _ = render(x2, fs, sched=f'2.0:{change}', ag=ag, **TG)
+            d2 = np.abs(np.diff(y[:, 0], 2))
+            steady = max(d2[int(1.0 * fs):int(1.9 * fs)].max(), d2[int(3.0 * fs):int(3.9 * fs)].max())
+            ratio = d2[int(1.95 * fs):int(2.6 * fs)].max() / max(steady, 1e-12)
+            ok &= check(f'{name} (AG {ag})', ratio < 4.0, f'{ratio:.2f}x')
+    return ok
+
+
+def autogaintg():
+    import pyloudnorm
+    print('auto gain (TG): integrated loudness after it settles, against the bypassed signal (bar 0.2 dB)')
+    fs = 48000
+    x = programme(fs, 36, 7)
+    meter = pyloudnorm.Meter(fs)
+    start = int(fs * 14)
+    ref = meter.integrated_loudness(x[start:])
+    ok = True
+    worst = 0.0
+    for intg in (13, 17, 21):
+        for mode in (0, 1, 2):
+            for thd in (0, 1):
+                if thd and mode != 2: continue
+                y, out = render(x, fs, intg=intg, modetg=mode, thdtg=thd, ag=1, **TG)
+                d = meter.integrated_loudness(y[start:]) - ref
+                gr = float(out.split('gr_last ')[1].split()[0])
+                worst = max(worst, abs(d))
+                good = abs(d) <= 0.2
+                if not good: print(f'    INPUT {intg} mode {mode} THD {thd}: {d:+.2f} dB (meter {gr:.1f} dB)')
+                ok &= good
+    return check('grid of 12 settings', ok, f'worst {worst:.2f} dB')
+
+
+def cputg():
+    print('cpu (TG): one stereo instance, 48 kHz, block 256')
+    for q in (0, 1, 2):
+        out = subprocess.run([RENDER, '--cpu', 'seconds=10', f'quality={q}', 'a=tg', 'intg=19'], capture_output=True, text=True, check=True).stdout
+        print('  INFO  ' + ['ECO', 'STD', 'HQ'][q] + ': ' + out.strip())
+    return True
+
+
 CHECKS = {'latency': latency, 'null': null, 'alias': alias, 'thd': thd, 'clicks': clicks, 'autogain': autogain,
           'latency76': latency76, 'null76': null76, 'alias76': alias76, 'thd76': thd76, 'clicks76': clicks76,
           'autogain76': autogain76, 'cpu76': cpu76,
           'latency3a': latency3a, 'null3a': null3a, 'fr3a': fr3a, 'thd3a': thd3a, 'alias3a': alias3a,
-          'clicks3a': clicks3a, 'autogain3a': autogain3a, 'cpu3a': cpu3a}
+          'clicks3a': clicks3a, 'autogain3a': autogain3a, 'cpu3a': cpu3a,
+          'latencytg': latencytg, 'nulltg': nulltg, 'frtg': frtg, 'thdtg': thdtg, 'statictg': statictg, 'timetg': timetg,
+          'aliastg': aliastg, 'clickstg': clickstg, 'autogaintg': autogaintg, 'cputg': cputg}
 
 if __name__ == '__main__':
     names = [a for a in sys.argv[1:] if a in CHECKS]
     if 'all' in sys.argv[1:]: names = list(CHECKS)
     elif 'all76' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('76')]
     elif 'all3a' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('3a')]
+    elif 'alltg' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('tg')]
     names = names or ['latency', 'null']
     allok = True
     for nm in names:

@@ -6,11 +6,13 @@
 //   knob_sweep <programme.f32 (stereo, interleaved, 48 kHz)> <model: la2a|1176> <control> <ag 0|1> [quality]
 //   controls: la2a: pr gain mode voice hf      1176: in out att rel ratio trim qbias
 //             la3a: pr gain mode range hf
+//             tg: in out att rel mode thd high
 //             any:  schpf mix out
 #include "../Source/engine/Engine.h"
 #include "../Source/models/La2a.h"
 #include "../Source/models/La3a.h"
 #include "../Source/models/M1176.h"
+#include "../Source/models/Tg.h"
 
 #include <cmath>
 #include <cstdio>
@@ -29,6 +31,15 @@ Range rangeOf (const std::string& m, const std::string& k)
     if (k == "schpf") return { 0.0, 500.0 };
     if (k == "mix") return { 0.0, 100.0 };
     if (k == "out") return { -24.0, 24.0 };
+    if (m == "tg")
+    {
+        if (k == "in") return { 1.0, 21.0 };
+        if (k == "outtg") return { -10.0, 10.0 };
+        if (k == "att") return { 1.0, 11.0 };
+        if (k == "rel") return { 1.0, 21.0 };
+        if (k == "mode") return { 0.0, 2.0 };
+        return { 0.0, 1.0 };
+    }
     if (m == "la2a" || m == "la3a")
     {
         if (k == "pr" || k == "gain" || k == "hf") return { 0.0, 100.0 };
@@ -47,9 +58,15 @@ void apply (EngineParams& p, const std::string& m, const std::string& k, double 
     if (k == "schpf") { p.scHpfHz = (float) v; return; }
     if (k == "mix") { p.mixPct = (float) v; return; }
     if (k == "out") { p.outputDb = (float) v; return; }
-    for (auto& ch : p.slotParams[0][(int) (m == "la2a" ? ModelId::LA2A : m == "la3a" ? ModelId::LA3A : ModelId::M1176)].ch)
+    for (auto& ch : p.slotParams[0][(int) (m == "la2a" ? ModelId::LA2A : m == "la3a" ? ModelId::LA3A : m == "tg" ? ModelId::TG : ModelId::M1176)].ch)
     {
-        if (m == "la3a")
+        if (m == "tg")
+        {
+            const int idx = k == "in" ? tg::Input : k == "outtg" ? tg::Output : k == "att" ? tg::Attack : k == "rel" ? tg::Release
+                          : k == "mode" ? tg::Mode : k == "thd" ? tg::Thd : tg::InputGain;
+            ch[(size_t) idx] = (float) std::round (v);   // every TG control is stepped
+        }
+        else if (m == "la3a")
         {
             const int idx = k == "pr" ? la3a::PeakReduction : k == "gain" ? la3a::Gain : k == "mode" ? la3a::Mode
                           : k == "range" ? la3a::Range : la3a::HfContour;
@@ -90,6 +107,7 @@ int main (int argc, char** argv)
     const std::string model = argv[2];
     std::string knob = argv[3];
     if (model == "1176" && knob == "out") knob = "out76";
+    if (model == "tg" && knob == "out") knob = "outtg";
     const bool ag = std::atoi (argv[4]) != 0;
     const int quality = argc > 5 ? std::atoi (argv[5]) : 1;
     const double fs = 48000.0;
@@ -97,11 +115,12 @@ int main (int argc, char** argv)
     const size_t frames = prog.size() / 2;
 
     EngineParams p;
-    p.slotModel[0] = model == "la2a" ? ModelId::LA2A : model == "la3a" ? ModelId::LA3A : ModelId::M1176;
+    p.slotModel[0] = model == "la2a" ? ModelId::LA2A : model == "la3a" ? ModelId::LA3A : model == "tg" ? ModelId::TG : ModelId::M1176;
     p.slotModel[1] = ModelId::Off;
     p.slotParams[0][(int) ModelId::LA2A] = StereoParams::both (la2a::defaults());
     p.slotParams[0][(int) ModelId::M1176] = StereoParams::both (m1176::defaults());
     p.slotParams[0][(int) ModelId::LA3A] = StereoParams::both (la3a::defaults());
+    p.slotParams[0][(int) ModelId::TG] = StereoParams::both (tg::defaults());
     p.autoGain = ag;
     p.quality = p.renderQuality = quality;
     if (const char* sm = std::getenv ("STEREO")) p.stereo = (StereoMode) std::atoi (sm);   // 0 linked, 1 dual, 2 M/S

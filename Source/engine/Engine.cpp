@@ -3,6 +3,7 @@
 #include "../models/La2a.h"
 #include "../models/La3a.h"
 #include "../models/M1176.h"
+#include "../models/Tg.h"
 
 namespace cc
 {
@@ -14,6 +15,7 @@ Engine::Engine()
         params.slotParams[s][(int) ModelId::LA2A] = StereoParams::both (la2a::defaults());
         params.slotParams[s][(int) ModelId::M1176] = StereoParams::both (m1176::defaults());
         params.slotParams[s][(int) ModelId::LA3A] = StereoParams::both (la3a::defaults());
+        params.slotParams[s][(int) ModelId::TG] = StereoParams::both (tg::defaults());
     }
 }
 
@@ -102,6 +104,9 @@ uint64_t Engine::dynamicsKey (const EngineParams& p) const noexcept
         if (m == ModelId::LA3A)
             for (const auto& v : p.slotParams[s][(int) m].ch)   // GAIN too: it drives the amplifier toward its rail
                 for (int k = 0; k < la3a::NumParams; ++k) mix (v[(size_t) k]);
+        if (m == ModelId::TG)
+            for (const auto& v : p.slotParams[s][(int) m].ch)   // INPUT and OUTPUT too: INPUT drives the cell, OUTPUT the line amplifier
+                for (int k = 0; k < tg::NumParams; ++k) mix (v[(size_t) k]);
     }
     mix (p.scHpfHz); mix (p.extKey ? 1.0 : 0.0); mix ((double) (int) p.stereo); mix (p.calibrationDbfs);
     return h;

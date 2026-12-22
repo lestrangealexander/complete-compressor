@@ -5,6 +5,7 @@
 #include "models/La2a.h"
 #include "models/M1176.h"
 #include "models/La3a.h"
+#include "models/Tg.h"
 
 juce::String ParamIDs::slotParam (int slot, const char* model, const char* control, int channel)
 {
@@ -47,6 +48,15 @@ juce::String timeText (float knob, double seconds)
     else if (seconds < 1.0) t = juce::String (seconds * 1.0e3, seconds < 0.01 ? 1 : 0) + " ms";
     else t = juce::String (seconds, 2) + " s";
     return plainNumber (knob) + juce::String::fromUTF8 (" \xc2\xb7 ") + t;
+}
+
+/** A TG switch: its position and the time it gives in a mode (0 COMP 1, 1 COMP 2, 2 LIMIT). */
+juce::String tgTimeText (int pos, float ms)
+{
+    const int cs = juce::roundToInt (ms / 10.0f);
+    const juce::String t = ms < 1000.0f ? juce::String (juce::roundToInt (ms)) + " ms"
+                                        : juce::String (cs / 100) + (cs % 100 == 0 ? juce::String() : "." + (cs % 10 == 0 ? juce::String ((cs % 100) / 10) : juce::String (cs % 100).paddedLeft ('0', 2))) + " s";
+    return juce::String (pos) + juce::String::fromUTF8 (" \xc2\xb7 ") + t;
 }
 
 /** The R86 trim as the resistance it sets, or NULL at the distortion null. */
@@ -205,6 +215,54 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
                     })));
         }
 
+        // the TG: Chandler's controls, all stepped, per channel; the input gain toggle once per unit. ATTACK and
+        // RELEASE read in LIMIT's times here (the panel shows the mode's own)
+        for (int c = 0; c < 2; ++c)
+        {
+            const auto prefixT = String (s == 0 ? "A " : "B ") + "TG ";
+            const auto suffix = c == 0 ? String() : String (" Ch 2");
+            auto id = [&] (const char* control) { return ParameterID { ParamIDs::slotParam (s, "tg", control, c), 1 }; };
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("in"), prefixT + "Input" + suffix, 1, cc::tg::kInputSteps, 15, AudioParameterIntAttributes()
+                    .withStringFromValueFunction ([] (int v, int)
+                    {
+                        // the dial's number on the positions that carry one (every other: 1 .. 11), and the level
+                        const int p = juce::jlimit (1, cc::tg::kInputSteps, v);
+                        const float db = cc::tg::kInputDb[p - 1];
+                        const String level = db > -0.05f ? String ("0 dB") : String::fromUTF8 ("\xe2\x88\x92") + String ((int) -db) + " dB";
+                        return p % 2 == 1 ? String ((p + 1) / 2) + String::fromUTF8 (" \xc2\xb7 ") + level : level;
+                    })
+                    .withValueFromStringFunction ([] (const String& t)
+                    {
+                        // a level in dB (or anything not positive) picks the nearest step; a plain number is the dial's
+                        const float v = cc::parseTypedValue (t, false, {}).value_or (8.0f);
+                        if (t.containsIgnoreCase ("db") || v <= 0.0f)
+                        {
+                            int best = 1;
+                            for (int k = 1; k <= cc::tg::kInputSteps; ++k)
+                                if (std::abs (cc::tg::kInputDb[k - 1] - v) < std::abs (cc::tg::kInputDb[best - 1] - v)) best = k;
+                            return best;
+                        }
+                        return juce::jlimit (1, cc::tg::kInputSteps, (int) std::lround (2.0f * v - 1.0f));
+                    })));
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("out"), prefixT + "Output" + suffix, -10, 10, 0, AudioParameterIntAttributes()
+                    .withStringFromValueFunction ([] (int v, int) { return v == 0 ? String ("0 dB") : (v > 0 ? "+" : String::fromUTF8 ("\xe2\x88\x92")) + String (std::abs (v)) + " dB"; })
+                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (-10, 10, (int) std::lround (cc::parseTypedValue (t, false, {}).value_or (0.0f))); })));
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("att"), prefixT + "Attack" + suffix, 1, cc::tg::kAttackSteps, 2, AudioParameterIntAttributes()
+                    .withStringFromValueFunction ([] (int v, int) { const int p = juce::jlimit (1, cc::tg::kAttackSteps, v); return tgTimeText (p, cc::tg::kAttackMs[2][p - 1]); })
+                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (1, cc::tg::kAttackSteps, (int) std::lround (cc::parseTypedValue (t, false, {}).value_or (2.0f))); })));
+            layout.add (std::make_unique<AudioParameterInt> (
+                id ("rel"), prefixT + "Release" + suffix, 1, cc::tg::kReleaseSteps, 10, AudioParameterIntAttributes()
+                    .withStringFromValueFunction ([] (int v, int) { const int p = juce::jlimit (1, cc::tg::kReleaseSteps, v); return tgTimeText (p, cc::tg::kReleaseMs[2][p - 1]); })
+                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (1, cc::tg::kReleaseSteps, (int) std::lround (cc::parseTypedValue (t, false, {}).value_or (10.0f))); })));
+            layout.add (std::make_unique<AudioParameterChoice> (id ("mode"), prefixT + "Mode" + suffix, StringArray { "Comp 1", "Comp 2", "Limit" }, 2));
+            layout.add (std::make_unique<AudioParameterBool> (id ("thd"), prefixT + "THD" + suffix, false));
+        }
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::slotParam (s, "tg", "high"), 1 },
+                                                            String (s == 0 ? "A " : "B ") + "TG Input Gain", StringArray { "Low", "High" }, 0));
+
         const auto prefix = String (s == 0 ? "A " : "B ") + "LA2A ";
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::slotParam (s, "la2a", "voice"), 1 }, prefix + "Voice",
                                                             StringArray { "Vintage", "Reissue" }, 0));
@@ -298,6 +356,10 @@ CompleteCompressorProcessor::CompleteCompressorProcessor()
                 raw.la3a[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "la3a", ParamIDs::la3aChannelControls[i], c));
         for (int i = 0; i < 2; ++i)
             raw.la3aUnit[s][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "la3a", ParamIDs::la3aUnitControls[i]));
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 6; ++i)
+                raw.tg[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "tg", ParamIDs::tgChannelControls[i], c));
+        raw.tgUnit[s][0] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "tg", ParamIDs::tgUnitControls[0]));
     }
     bypassParam = apvts.getParameter (ParamIDs::bypass);
     setLatencySamples (cc::Engine::latencySamples());
@@ -376,6 +438,19 @@ cc::EngineParams CompleteCompressorProcessor::readParams() const
             v[cc::la3a::Range] = raw.la3aUnit[s][0]->load();
             v[cc::la3a::HfContour] = raw.la3aUnit[s][1]->load();
         }
+        auto& st = p.slotParams[s][(int) cc::ModelId::TG];
+        for (int c = 0; c < 2; ++c)
+        {
+            const int src = linked ? 0 : c;
+            auto& v = st.ch[c];
+            v[cc::tg::Input] = raw.tg[s][src][0]->load();
+            v[cc::tg::Output] = raw.tg[s][src][1]->load();
+            v[cc::tg::Attack] = raw.tg[s][src][2]->load();
+            v[cc::tg::Release] = raw.tg[s][src][3]->load();
+            v[cc::tg::Mode] = raw.tg[s][src][4]->load();
+            v[cc::tg::Thd] = raw.tg[s][src][5]->load();
+            v[cc::tg::InputGain] = raw.tgUnit[s][0]->load();
+        }
     }
     p.quality = (int) std::lround (raw.quality->load());
     p.renderQuality = (int) std::lround (raw.renderQuality->load());
@@ -410,6 +485,7 @@ void CompleteCompressorProcessor::copyChannelOneToTwo()
         for (auto* id : ParamIDs::la2aChannelControls) copy (s, "la2a", id);
         for (auto* id : ParamIDs::m1176Controls) copy (s, "1176", id);
         for (auto* id : ParamIDs::la3aChannelControls) copy (s, "la3a", id);
+        for (auto* id : ParamIDs::tgChannelControls) copy (s, "tg", id);
     }
 }
 
