@@ -3,6 +3,7 @@
 #include "PluginEditor.h"
 #include "ParamText.h"
 #include "models/La2a.h"
+#include "models/M1176.h"
 
 juce::String ParamIDs::slotParam (int slot, const char* model, const char* control, int channel)
 {
@@ -15,6 +16,60 @@ juce::String plainNumber (float v)
 {
     const float r = std::round (v);
     return std::abs (v - r) < 0.05f ? juce::String ((int) r) : juce::String (v, 1);
+}
+
+/** An 1176 INPUT or OUTPUT dial: its position, shown as the attenuation it sets. */
+juce::String dialText (float pos, int)
+{
+    const double db = cc::m1176::dialDb (pos);
+    if (db <= -119.0) return juce::String::fromUTF8 ("\xe2\x88\x9e");
+    if (db > -0.05) return "0 dB";
+    return juce::String::fromUTF8 ("\xe2\x88\x92") + juce::String (-db, std::abs (db) < 9.95 ? 1 : 0) + " dB";
+}
+
+std::function<float (const juce::String&)> dialParser (float fallback)
+{
+    return [=] (const juce::String& s)
+    {
+        const auto t = s.trim();
+        if (t == juce::String::fromUTF8 ("\xe2\x88\x9e") || t.equalsIgnoreCase ("inf") || t.equalsIgnoreCase ("off")) return 0.0f;
+        if (auto v = cc::parseTypedValue (t, false, {})) return (float) cc::m1176::dialPos (-std::abs (*v));
+        return fallback;
+    };
+}
+
+/** "3 · 540 µs": the knob's reading and the nominal time it sets. */
+juce::String timeText (float knob, double seconds)
+{
+    juce::String t;
+    if (seconds < 1.0e-3) t = juce::String (juce::roundToInt (seconds * 1.0e6)) + juce::String::fromUTF8 (" \xc2\xb5s");
+    else if (seconds < 1.0) t = juce::String (seconds * 1.0e3, seconds < 0.01 ? 1 : 0) + " ms";
+    else t = juce::String (seconds, 2) + " s";
+    return plainNumber (knob) + juce::String::fromUTF8 (" \xc2\xb7 ") + t;
+}
+
+/** The R86 trim as the resistance it sets, or NULL at the distortion null. */
+juce::String trimText (float pos)
+{
+    if (std::abs (pos - cc::m1176::kTrimNull) < 0.004f) return "NULL";
+    return juce::String (juce::roundToInt (100.0f * pos + 0.5f)) + juce::String::fromUTF8 (" \xce\xa9");
+}
+
+/** The 1176 ATTACK knob: it clicks into OFF at the counter-clockwise end, then sweeps 1 (slowest) to 7
+    (fastest) over the rest of its travel, as the panel prints it. */
+juce::NormalisableRange<float> attackRange()
+{
+    constexpr float offEnd = 0.12f;   // the share of the travel before 1
+    juce::NormalisableRange<float> r (
+        0.0f, 7.0f,
+        [] (float, float, float n) { return n < 0.5f * offEnd ? 0.0f : 1.0f + 6.0f * juce::jlimit (0.0f, 1.0f, (n - offEnd) / (1.0f - offEnd)); },
+        [] (float, float, float v) { return v < 0.5f ? 0.0f : offEnd + (1.0f - offEnd) * (juce::jlimit (1.0f, 7.0f, v) - 1.0f) / 6.0f; },
+        [] (float, float, float v)
+        {
+            if (v < 0.5f) return 0.0f;
+            return juce::jlimit (1.0f, 7.0f, std::round (v * 100.0f) / 100.0f);
+        });
+    return r;
 }
 
 juce::String dbText (float v, int)
@@ -62,6 +117,58 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
             layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::slotParam (s, "la2a", "mode", c), 1 },
                                                                 prefix + "Mode" + suffix, StringArray { "Compress", "Limit" }, 0));
         }
+        // the 1176: every control per channel (in DUAL and M/S each side is its own unit)
+        for (int c = 0; c < 2; ++c)
+        {
+            const auto prefix = String (s == 0 ? "A " : "B ") + "1176 ";
+            const auto suffix = c == 0 ? String() : String (" Ch 2");
+            auto id = [&] (const char* control) { return ParameterID { ParamIDs::slotParam (s, "1176", control, c), 1 }; };
+            auto dial = [&] (const char* control, const char* name, float def)
+            {
+                layout.add (std::make_unique<AudioParameterFloat> (
+                    id (control), prefix + name + suffix, NormalisableRange<float> { 0.0f, 1.0f, 0.0001f }, def,
+                    AudioParameterFloatAttributes().withStringFromValueFunction (dialText).withValueFromStringFunction (dialParser (def))));
+            };
+            dial ("in", "Input", 0.6f);
+            dial ("out", "Output", 0.75f);
+            layout.add (std::make_unique<AudioParameterFloat> (
+                id ("att"), prefix + "Attack" + suffix, attackRange(), 3.0f,
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int) { return v < 0.5f ? juce::String ("OFF") : timeText (v, cc::m1176::attackSeconds (v)); })
+                    .withValueFromStringFunction ([] (const juce::String& t)
+                    {
+                        if (t.trim().startsWithIgnoreCase ("off")) return 0.0f;
+                        return juce::jlimit (1.0f, 7.0f, cc::parseTypedValue (t, false, {}).value_or (3.0f));
+                    })));
+            layout.add (std::make_unique<AudioParameterFloat> (
+                id ("rel"), prefix + "Release" + suffix, NormalisableRange<float> { 1.0f, 7.0f, 0.01f }, 7.0f,
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int) { return timeText (v, cc::m1176::releaseSeconds (v)); })
+                    .withValueFromStringFunction (parser (7.0f))));
+            layout.add (std::make_unique<AudioParameterChoice> (id ("ratio"), prefix + "Ratio" + suffix,
+                                                                StringArray { "4:1", "8:1", "12:1", "20:1", "All" }, 0));
+        }
+
+        {
+            const auto prefix = String (s == 0 ? "A " : "B ") + "1176 ";
+            layout.add (std::make_unique<AudioParameterFloat> (
+                ParameterID { ParamIDs::slotParam (s, "1176", "trim"), 1 }, prefix + "Distortion Trim (R86)",
+                NormalisableRange<float> { 0.0f, 1.0f, 0.001f }, cc::m1176::kTrimNull,
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int) { return trimText (v); })
+                    .withValueFromStringFunction ([] (const juce::String& t)
+                    {
+                        if (t.trim().startsWithIgnoreCase ("null")) return cc::m1176::kTrimNull;
+                        return juce::jlimit (0.0f, 1.0f, (cc::parseTypedValue (t, false, {}).value_or (33.8f) - 0.5f) / 100.0f);
+                    })));
+            layout.add (std::make_unique<AudioParameterFloat> (
+                ParameterID { ParamIDs::slotParam (s, "1176", "qbias"), 1 }, prefix + "Q-Bias (Rest Loss)",
+                NormalisableRange<float> { 0.2f, 3.0f, 0.05f }, 1.0f,
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 2) + " dB"; })
+                    .withValueFromStringFunction (parser (1.0f))));
+        }
+
         const auto prefix = String (s == 0 ? "A " : "B ") + "LA2A ";
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::slotParam (s, "la2a", "voice"), 1 }, prefix + "Voice",
                                                             StringArray { "Vintage", "Reissue" }, 0));
@@ -145,6 +252,11 @@ CompleteCompressorProcessor::CompleteCompressorProcessor()
                 raw.la2a[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "la2a", ParamIDs::la2aChannelControls[i], c));
         for (int i = 0; i < 2; ++i)
             raw.la2aUnit[s][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "la2a", ParamIDs::la2aUnitControls[i]));
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 5; ++i)
+                raw.m1176[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "1176", ParamIDs::m1176Controls[i], c));
+        for (int i = 0; i < 2; ++i)
+            raw.m1176Unit[s][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "1176", ParamIDs::m1176UnitControls[i]));
     }
     bypassParam = apvts.getParameter (ParamIDs::bypass);
     setLatencySamples (cc::Engine::latencySamples());
@@ -199,6 +311,19 @@ cc::EngineParams CompleteCompressorProcessor::readParams() const
             v[cc::la2a::Voice] = raw.la2aUnit[s][0]->load();
             v[cc::la2a::HfEmphasis] = raw.la2aUnit[s][1]->load();
         }
+        auto& sq = p.slotParams[s][(int) cc::ModelId::M1176];
+        for (int c = 0; c < 2; ++c)
+        {
+            const int src = linked ? 0 : c;
+            auto& v = sq.ch[c];
+            v[cc::m1176::Input] = raw.m1176[s][src][0]->load();
+            v[cc::m1176::Output] = raw.m1176[s][src][1]->load();
+            v[cc::m1176::Attack] = raw.m1176[s][src][2]->load();
+            v[cc::m1176::Release] = raw.m1176[s][src][3]->load();
+            v[cc::m1176::Ratio] = raw.m1176[s][src][4]->load();
+            v[cc::m1176::DistTrim] = raw.m1176Unit[s][0]->load();
+            v[cc::m1176::QBias] = raw.m1176Unit[s][1]->load();
+        }
     }
     p.quality = (int) std::lround (raw.quality->load());
     p.renderQuality = (int) std::lround (raw.renderQuality->load());
@@ -217,16 +342,22 @@ cc::EngineParams CompleteCompressorProcessor::readParams() const
 
 void CompleteCompressorProcessor::copyChannelOneToTwo()
 {
+    auto copy = [this] (int s, const char* model, const char* id)
+    {
+        if (auto* from = apvts.getParameter (ParamIDs::slotParam (s, model, id, 0)))
+            if (auto* to = apvts.getParameter (ParamIDs::slotParam (s, model, id, 1)))
+                if (to->getValue() != from->getValue())
+                {
+                    to->beginChangeGesture();
+                    to->setValueNotifyingHost (from->getValue());
+                    to->endChangeGesture();
+                }
+    };
     for (int s = 0; s < 2; ++s)
-        for (auto* id : ParamIDs::la2aChannelControls)
-            if (auto* from = apvts.getParameter (ParamIDs::slotParam (s, "la2a", id, 0)))
-                if (auto* to = apvts.getParameter (ParamIDs::slotParam (s, "la2a", id, 1)))
-                    if (to->getValue() != from->getValue())
-                    {
-                        to->beginChangeGesture();
-                        to->setValueNotifyingHost (from->getValue());
-                        to->endChangeGesture();
-                    }
+    {
+        for (auto* id : ParamIDs::la2aChannelControls) copy (s, "la2a", id);
+        for (auto* id : ParamIDs::m1176Controls) copy (s, "1176", id);
+    }
 }
 
 void CompleteCompressorProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)

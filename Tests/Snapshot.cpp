@@ -2,6 +2,7 @@
 // click its controls the way a user would.
 //   CCSnapshot <output folder>
 #include "PluginEditor.h"
+#include "models/M1176.h"
 #include <cmath>
 
 namespace
@@ -108,9 +109,10 @@ int main (int argc, char** argv)
 
     auto* modelBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 6; });
     check (modelBox != nullptr && modelBox->getSelected() == 1, "MODEL shows LA2A chosen in slot A");
-    check (modelBox != nullptr && ! modelBox->isCellEnabled (0) && modelBox->isCellEnabled (1) && ! modelBox->isCellEnabled (5),
-           "1176 greyed out (not built yet); OFF hidden in slot A");
-    if (modelBox != nullptr) { modelBox->pick (0); pump (30); }
+    check (modelBox != nullptr && modelBox->isCellEnabled (0) && modelBox->isCellEnabled (1) && ! modelBox->isCellEnabled (2)
+               && ! modelBox->isCellEnabled (5),
+           "1176 and LA2A available, LA3A greyed out (not built yet); OFF hidden in slot A");
+    if (modelBox != nullptr) { modelBox->pick (2); pump (30); }
     check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "a click on a greyed-out model is ignored");
 
     // the LA2A's MODE box
@@ -148,6 +150,38 @@ int main (int argc, char** argv)
                && std::abs (get (ParamIDs::slotParam (0, "la2a", "pr", 0)) - 70.0f) < 0.01f,
            "CH 2's knob moves channel 2 only");
     shoot ("cc_dual_ch2.png");
+
+    // the 1176 in slot A alone (slot B emptied), back on LINK
+    set (ParamIDs::modelB, 0.0f);
+    if (stereo != nullptr) { stereo->pick (0); pump (30); }
+    if (modelBox != nullptr) { modelBox->pick (0); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 0, "1176 chosen in slot A");
+    set (ParamIDs::slotParam (0, "1176", "in"), (float) cc::m1176::dialPos (-10.0));
+    shoot ("cc_1176.png");
+    check (proc.getEngine().gainReductionDb (0) > 1.0f, "the 1176 compresses the test programme (GR "
+                                                         + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
+    auto* ratioBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 5 && s.isVisible(); });
+    check (ratioBox != nullptr && ratioBox->getSelected() == 3, "RATIO shows 4:1");
+    if (ratioBox != nullptr) { ratioBox->pick (4); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::slotParam (0, "1176", "ratio"))) == 4, "ALL presses every ratio button");
+    shoot ("cc_1176_all.png");
+    if (ratioBox != nullptr) { ratioBox->pick (0); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::slotParam (0, "1176", "ratio"))) == 3, "20 selects 20:1");
+    auto near = [] (juce::Point<float> c, float x, float y) { return std::abs (c.x - x) < 3.0f && std::abs (c.y - y) < 3.0f; };
+    auto* att = find<cc::ui::FaceKnob> (*ed, [&] (cc::ui::FaceKnob& k) { return k.isVisible() && near (k.getKnobCentre(), 440.0f, 232.0f); });
+    check (att != nullptr && att->slider.getTextFromValue (att->slider.getValue()).startsWith ("3"), "ATTACK reads 3 by default");
+    if (att != nullptr) { att->slider.setValue (0.3, juce::sendNotificationSync); pump (30); }
+    check (get (ParamIDs::slotParam (0, "1176", "att")) < 0.01f, "ATTACK clicks into OFF at the end of its travel");
+    for (int i = 0; i < 30; ++i) { runAudio (4); pump (5); }
+    check (proc.getEngine().gainReductionDb (0) < 0.2f, "attack OFF: no gain reduction (GR "
+                                                          + juce::String (proc.getEngine().gainReductionDb (0), 2) + " dB)");
+    if (att != nullptr) { att->slider.setValue (3.0, juce::sendNotificationSync); pump (30); }
+    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+    check (pill ("REISSUE") == nullptr, "the LA2A's voice is not offered for the 1176");
+    auto* trim = find<cc::ui::ChipSlider> (*ed, [] (cc::ui::ChipSlider& c) { return c.isVisible() && c.format != nullptr && c.format (c.getValue()).contains ("R86"); });
+    check (trim != nullptr && trim->format (trim->getValue()).contains ("NULL"), "ADV shows the R86 distortion trim at its null");
+    shoot ("cc_1176_adv.png");
+    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
 
     if (auto* ag = pill ("AG")) { click (*ag); pump (30); }
     check (get (ParamIDs::autoGain) < 0.5f, "AG turns auto gain off");

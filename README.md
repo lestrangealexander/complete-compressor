@@ -5,10 +5,47 @@ slots: 1176 (Blackface LN), LA2A, LA3A, 670 and TG (the Chandler TG12413 Zener L
 follows its real circuit stage by stage, is oversampled with linear-phase filters at a constant latency,
 and is tuned to measurements of the hardware.
 
-**Status: phase 1.** The plugin shell and the LA2A are built. The 1176, LA3A, 670 and TG are greyed
-out on the faceplate until their phases arrive (next is the 1176). The LA2A is fitted to recordings of
+**Status: phase 2.** The plugin shell, the LA2A and the 1176 are built. The LA3A, 670 and TG are greyed
+out on the faceplate until their phases arrive (next is the LA3A). The LA2A is fitted to recordings of
 a real Teletronix LA-2A (the SignalTrain data set, below); its vintage voice is the default and the
-reissue voice is in the advanced panel.
+reissue voice is in the advanced panel. The 1176 is derived from UREI's Rev D schematic, checked stage
+by stage against a circuit simulation and tuned to published measurements of a vintage Blackface.
+
+### What the 1176 models (v0.3)
+
+The Blackface 1176LN (Rev D/E), everything in the signal path except phase:
+
+- **The FET gain cell, solved every sample**: R5 against the 2N5457, with the LN circuit's source
+  bootstrap (the source carries half the signal) and the gate's share of the signal from the R86 tap,
+  so its even-order distortion nulls as on a calibrated unit. A real JFET's soft pinch-off is included.
+- **The control circuit as built**: the ratio board's AC and bias ladders, the Q7-Q10 sidechain amplifier
+  with its antiphase outputs and their swing limits, the coupling capacitors, the FDH333 rectifier, ATTACK
+  (R54 + 25k pot) into C22, RELEASE (5M pot + R57) back to the Q-bias wiper. The gate takes half of C22 at
+  once and the other half through C9 over about a second, which gives the 1176's programme dependence:
+  sustained compression deepens for about a second, and recovery has a fast half and a slow tail of a few
+  seconds. Ratios come out of the circuit (about 4.8, 8.5, 13.6 and 24 above threshold, as measured units
+  show), as do the thresholds that move with the ratio.
+- **All buttons**: the switch shorts both ladders and pulls the bias about 1.2 V more negative, so the FET
+  rests beyond pinch-off: a dead zone, then late, hard, overshooting compression with lots of distortion
+  (about 19 % SMPTE IMD, as measured). The GR needle pins to the right at rest, as on the units.
+- **ATTACK fully left clicks into OFF**: no gain reduction, just the amplifiers.
+- **Preamp and class A line amplifier**: 26 dB preamp; the line amp's clipping (+26.5 dBu) and its
+  transformer feedback; 45 dB through the unit with both knobs up, as specified.
+- **Transformers**: core saturation and hysteresis on input and output.
+- **Internal trims, in ADV**: the R86 distortion trim (NULL is the factory setting; off-null adds even
+  harmonics while compressing) and the Q-bias, as the loss it sets at rest (UA's procedure: 1 dB).
+
+Checked against the circuit simulation: static curves within 0.4 dB for every ratio; through a tone
+burst, gain within 0.3 dB during the attack and the second-long build-up, and the release tail within
+0.8 dB (a little quicker). Against the measured Blackface: 0.13 % THD at 1 kHz while limiting (measured
+0.16 %), 1.7 % at 50 Hz (2.5 %), all-buttons IMD 19 % (18.5 %); in the normal modes the IMD is about
+half the measured unit's (1.0-1.5 % against 2.1-2.9 %), a gap the circuit itself shows too. Rounding
+the FET's pinch-off further would close that gap but shorten the release tail, so the two are balanced.
+
+Left out: the frequency response is flat (UA specify ±1 dB 20 Hz-20 kHz; the output transformer's
+data aren't published, so its low-frequency behaviour would be a guess); noise and hum.
+
+### What the LA2A models (v0.2)
 
 ### What the LA2A models (v0.2)
 
@@ -75,17 +112,18 @@ Presets are stored in `~/Library/Audio/Presets/Sound Aquarium/Complete Compresso
 | SLOT A / SLOT B | the two slots: A runs first, then B. Each keeps its own settings; B can be OFF |
 | MODEL | the unit in the slot shown. Changing it crossfades, so it never clicks |
 | PEAK REDUCTION, GAIN, MODE | the LA2A's own controls, as on the hardware |
+| INPUT, OUTPUT, ATTACK, RELEASE, RATIO | the 1176's own controls: dials marked in dB of attenuation (∞ to 0), ATTACK and RELEASE 1 (slowest) to 7 (fastest) with their nominal times, ATTACK OFF at the end of its travel, the ratio buttons and ALL (every button in) |
 | GR / IN / OUT | what the meter shows: gain reduction, input or output VU |
-| ADV | calibration (0 VU = −18 dBFS by default), render quality, auto gain's held value with RELEARN, and the LA2A's voice (vintage or reissue) and HF emphasis (the rear R37 trim). The arrow resets this panel |
+| ADV | calibration (0 VU = −18 dBFS by default), render quality, auto gain's held value with RELEARN, the LA2A's voice (vintage or reissue) and HF emphasis (the rear R37 trim), and the 1176's internal R86 distortion trim and Q-bias. The arrow resets this panel |
 | SC HPF | high-pass filter on the detector, 20 to 500 Hz, or OFF |
 | STEREO | LINK: one detector for both channels. DUAL: independent channels. M/S: mid and side. When not linked, the panel header picks which channel's controls are shown, and the meter's second needle shows the other channel |
 | EXT KEY | the detector listens to the host's sidechain input (faint when the host sends none) |
 | MIX | parallel compression; 0 % is a bit-exact copy of the input |
-| AG | auto gain: learns over a few seconds of playback how much level the processing takes away, then holds it. It keeps its value with the session and with presets. With AG on, GAIN no longer changes the level (its arc turns yellow): it sets how hard the tube amplifier is driven |
+| AG | auto gain: learns over a few seconds of playback how much level the processing takes away, then holds it. It keeps its value with the session and with presets. With AG on, the LA2A's GAIN and the 1176's OUTPUT no longer change the level (their arcs turn yellow): they set how hard the amplifier is driven |
 | OUTPUT | trim after everything, −12 to +12 dB |
 | DELTA | plays only what the processing changes |
 | BYPASS | latency-matched, click-free bypass |
-| OS | playback quality: ECO, STD (default) or HQ. Offline renders use the render quality in ADV (HQ by default) |
+| OS | playback quality: ECO, STD (default) or HQ. Offline renders use the render quality in ADV (HQ by default). The 1176 needs about twice the LA2A's processing at each setting |
 | MENU | presets, interface size; the version is shown at the top |
 
 Double-click a control to type a value; Alt/Option-click returns it to its default. The latency is
@@ -103,7 +141,8 @@ renders the editor to PNG and drives its controls. The engine has no JUCE depend
 `Tests/cc_render.cpp` renders WAV files through it (`--cpu` measures it, `--rtcheck` confirms nothing is
 allocated on the audio thread while every setting is switched) and `Tests/engine_checks.py all` checks
 latency, the bit-exact MIX 0 % and bypass, aliasing, distortion, clicks and auto gain. `Tools/fit/fit_la2a.py` fits the LA2A to the
-SignalTrain recordings.
+SignalTrain recordings. `Tools/1176/` holds the 1176's circuit simulation (ngspice) and the scripts that
+compare the model with it (`NOTES.md` explains each stage); `engine_checks.py all76` runs the 1176's checks.
 
 ## Credits
 

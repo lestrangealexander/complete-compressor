@@ -1,6 +1,7 @@
 // Complete Compressor engine
 #include "Engine.h"
 #include "../models/La2a.h"
+#include "../models/M1176.h"
 
 namespace cc
 {
@@ -10,6 +11,7 @@ Engine::Engine()
     {
         for (int m = 0; m < kNumModels; ++m) params.slotParams[s][m] = {};
         params.slotParams[s][(int) ModelId::LA2A] = StereoParams::both (la2a::defaults());
+        params.slotParams[s][(int) ModelId::M1176] = StereoParams::both (m1176::defaults());
     }
 }
 
@@ -100,6 +102,9 @@ uint64_t Engine::dynamicsKey (const EngineParams& p) const noexcept
                 mix (v[la2a::PeakReduction]); mix (v[la2a::Mode]); mix (v[la2a::Voice]); mix (v[la2a::HfEmphasis]); mix (v[la2a::Gain]);
             }
         }
+        if (m == ModelId::M1176)
+            for (const auto& v : p.slotParams[s][(int) m].ch)   // every control shapes its compression or colour
+                for (int k = 0; k < m1176::NumParams; ++k) mix (v[(size_t) k]);
     }
     mix (p.scHpfHz); mix (p.extKey ? 1.0 : 0.0); mix ((double) (int) p.stereo); mix (p.calibrationDbfs);
     return h;

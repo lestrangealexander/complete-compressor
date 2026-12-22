@@ -3,11 +3,14 @@
 //   cc_render in.wav out.wav [key=value ...]      process a file
 //   cc_render --cpu [key=value ...]                time 20 s of stereo noise at 48 kHz (or rate=...)
 //
-// keys: a=la2a|off  b=off|la2a  pr gain mode voice hf (slot A's LA2A)  bpr bgain bmode (slot B's)
+// keys: a=la2a|1176|off  b=off|la2a|1176  pr gain mode voice hf (slot A's LA2A)  bpr bgain bmode (slot B's)
+//       1176: in76 out76 (dial dB)  att76 (0 = off, 1..7)  rel76 (1..7)  ratio76 (0..4: 4, 8, 12, 20, all)
+//             trim76 (R86, 0..1)  qbias76 (rest loss dB); b-prefixed for slot B
 //       quality=0|1|2  render=0|1  mix out ag delta bypass stereo=0|1|2  schpf  extkey  cal  block
 //       aghold=<dB>  (start auto gain locked at this residual)   gainsched=<sec>:<key>=<value> (change mid-file)
 #include "../Source/engine/Engine.h"
 #include "../Source/models/La2a.h"
+#include "../Source/models/M1176.h"
 #include "WavIO.h"
 
 #include <atomic>
@@ -76,6 +79,25 @@ EngineParams paramsFrom (const std::map<std::string, std::string>& kv)
             v[la2a::Voice] = (float) num (kv, pre + "voice", 0.0);
             v[la2a::HfEmphasis] = (float) num (kv, pre + "hf", 50.0);
         }
+        auto& sq = p.slotParams[s][(int) ModelId::M1176];
+        for (int c = 0; c < 2; ++c)
+        {
+            auto& v = sq.ch[c];
+            v = m1176::defaults();
+            const std::string pre = s == 0 ? "" : "b";
+            auto get = [&] (const char* k, double def)
+            {
+                const auto k2 = pre + k + "2";
+                return c == 1 && kv.count (k2) ? num (kv, k2, def) : num (kv, pre + k, def);
+            };
+            v[m1176::Input] = (float) m1176::dialPos (get ("in76", -24.0));
+            v[m1176::Output] = (float) m1176::dialPos (get ("out76", -20.0));
+            v[m1176::Attack] = (float) get ("att76", 3.0);
+            v[m1176::Release] = (float) get ("rel76", 7.0);
+            v[m1176::Ratio] = (float) get ("ratio76", 0.0);
+            v[m1176::DistTrim] = (float) num (kv, pre + "trim76", m1176::kTrimNull);
+            v[m1176::QBias] = (float) num (kv, pre + "qbias76", 1.0);
+        }
     }
     p.quality = (int) num (kv, "quality", 1);
     p.renderQuality = (int) num (kv, "quality", 1);
@@ -140,6 +162,13 @@ int main (int argc, char** argv)
                 p.slotModel[0] = ModelId::LA2A; p.slotModel[1] = ModelId::Off; run (60);
                 for (auto& sp : p.slotParams[0][(int) ModelId::LA2A].ch) { sp[la2a::Voice] = 1.0f - sp[la2a::Voice]; sp[la2a::Mode] = 1.0f - sp[la2a::Mode]; }
                 run (60);
+                p.slotModel[0] = ModelId::M1176; run (60);
+                for (auto& sp : p.slotParams[0][(int) ModelId::M1176].ch) { sp[m1176::Ratio] = 4.0f; sp[m1176::Attack] = 7.0f; sp[m1176::Input] = 1.0f; }
+                run (60);
+                p.slotModel[1] = ModelId::M1176; run (60);
+                for (auto& sp : p.slotParams[0][(int) ModelId::M1176].ch) { sp[m1176::Ratio] = 0.0f; sp[m1176::Attack] = 0.0f; sp[m1176::Input] = 0.6f; }
+                run (60);
+                p.slotModel[0] = ModelId::LA2A; p.slotModel[1] = ModelId::Off; run (60);
                 p.stereo = StereoMode::MidSide; run (60);
                 p.stereo = StereoMode::Dual; run (60);
                 p.stereo = StereoMode::Link; p.calibrationDbfs = -14.0f; run (60);

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Complete Compressor — offline checks of the engine through build_cli/cc_render.
 
-  python3 Tests/engine_checks.py [latency] [null] [alias] [thd] [ag] [switch] [all]
+  python3 Tests/engine_checks.py [latency] [null] [alias] [thd] [clicks] [autogain] [all]
+  the 1176: [latency76] [null76] [alias76] [thd76] [clicks76] [autogain76] [cpu76] (or all76)
 
 Each check prints its numbers and PASS/FAIL against the spec's bar."""
 import os, subprocess, sys, tempfile
@@ -234,10 +235,199 @@ def autogain():
     return check('grid of 24 settings', ok, f'worst {worst:.2f} dB')
 
 
-CHECKS = {'latency': latency, 'null': null, 'alias': alias, 'thd': thd, 'clicks': clicks, 'autogain': autogain}
+# ----------------------------------------------------------------------------------------------- the 1176
+M76 = dict(a='1176')
+
+
+def latency76():
+    print('latency (1176): no gain reduction, the model is phase-linear apart from its transformers\' few microseconds')
+    ok = True
+    for fs in (44100, 48000, 96000, 192000):
+        n = int(fs * 0.25)
+        for q in (0, 1, 2):
+            x = np.zeros((n, 2)); x[n // 4, :] = 0.003
+            y, _ = render(x, fs, ag=0, quality=q, keeplatency=1, att76=0, **M76)
+            H = np.fft.rfft(y[:, 0], 1 << 20); X = np.fft.rfft(x[:, 0], 1 << 20)
+            f = np.fft.rfftfreq(1 << 20, 1 / fs)
+            sel = (f > 200) & (f < 2000)
+            ph = np.unwrap(np.angle(H[sel] / X[sel]))
+            gd = -np.polyfit(2 * np.pi * f[sel], ph, 1)[0] * fs
+            k16 = np.argmin(np.abs(f - 16000))
+            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * LAT / fs)))
+            k30 = np.argmin(np.abs(f - 30))
+            ph30 = np.degrees(np.angle(H[k30] / X[k30] * np.exp(2j * np.pi * f[k30] * LAT / fs)))
+            us = (gd - LAT) / fs * 1e6
+            ok &= check(f'{fs} Hz q{q}', -1.0 < us < 8.0 and abs(ph16) < 3.0 and abs(ph30) < 3.0,
+                        f'{gd:.3f} samples: {us:+.1f} us; phase at 30 Hz {ph30:+.2f} deg, at 16 kHz {ph16:+.1f} deg')
+    return ok
+
+
+def null76():
+    print('null (1176): MIX 0 % and BYPASS are bit-exact copies of the delayed input')
+    ok = True
+    rng = np.random.default_rng(3)
+    x = rng.normal(0, 0.2, (48000, 2)).astype(np.float32).astype(np.float64)
+    for kw in ({'mix': 0}, {'bypass': 1}):
+        y, _ = render(x, 48000, in76=0, out76=-10, ratio76=4, att76=7, rel76=7, **kw, **M76)
+        d = np.max(np.abs(y - x))
+        ok &= check(str(kw), d == 0.0, f'max |out - in| = {d:.3g}')
+    return ok
+
+
+def _alias76(fs, q, settings):
+    worst = -999.0
+    for f0 in (4999, 9973, 14983):
+        for (inp, outp, ratio, lvl) in settings:
+            n = fs * 2
+            t = np.arange(n) / fs
+            x = vu_amp(lvl) * np.sin(2 * np.pi * f0 * t)
+            y, _ = render(np.stack([x, x], 1), fs, in76=inp, out76=outp, ratio76=ratio, att76=7, rel76=7, ag=0, quality=q, **M76)
+            seg = y[fs // 2:fs // 2 + fs, 0]
+            w = np.kaiser(len(seg), 30.0)
+            S = np.abs(np.fft.rfft(seg * w))
+            f = np.fft.rfftfreq(len(seg), 1 / fs)
+            S /= S.max()
+            harm = np.zeros_like(f, dtype=bool)
+            for k in range(1, 60):
+                harm |= np.abs(f - k * f0) < 20
+            harm |= f < 25
+            harm |= f > 20000
+            worst = max(worst, 20 * np.log10(S[~harm].max() + 1e-20))
+    return worst
+
+
+def alias76():
+    print('alias (1176): worst non-harmonic component re the tone; fastest attack and release, 7-20 dB of reduction,')
+    print('  4:1, 20:1 and all buttons, and the line amplifier driven to +18 dBu. Its hard clipping (+29 dBu asked of')
+    print('  a +26.5 dBu amplifier) is listed for information')
+    ok = True
+    bars = {0: -85.0, 1: -100.0, 2: -120.0}
+    normal = ((-10, -20, 0, 6), (0, -20, 3, 10), (-10, -20, 4, 10), (-30, 0, 0, 0))
+    for fs in (44100, 48000):
+        for q in (0, 1, 2):
+            worst = _alias76(fs, q, normal)
+            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', worst < bars[q], f'worst alias {worst:.1f} dB (bar {bars[q]:.0f})')
+    for fs in (44100, 48000):
+        for q in (0, 1, 2):
+            worst = _alias76(fs, q, ((0, 0, 0, 14),))
+            print(f'  INFO  {fs} Hz {["ECO", "STD", "HQ"][q]}, line amplifier clipped hard: worst alias {worst:.1f} dB')
+    return ok
+
+
+def thd76():
+    print('thd (1176): 1 kHz. UA: +22 dBm out at under 0.5 % THD (no limiting); under 0.5 % 50 Hz-15 kHz while')
+    print('  limiting. Moore\'s Blackface (20:1, attack 7, release 7, ~7 dB GR): 0.16 % at 1 kHz, 2.5 % at 50 Hz')
+    ok = True
+    fs = 48000
+    t = np.arange(fs * 3) / fs
+
+    def measure(f0, lvl, **kw):
+        x = vu_amp(lvl) * np.sin(2 * np.pi * f0 * t)
+        y, out = render(np.stack([x, x], 1), fs, ag=0, **kw, **M76)
+        seg = y[2 * fs:3 * fs, 0]
+        w = np.blackman(len(seg)); S = np.abs(np.fft.rfft(seg * w)); fr = np.fft.rfftfreq(len(seg), 1 / fs)
+        fund = S[np.argmin(np.abs(fr - f0))]
+        h = np.array([S[np.argmin(np.abs(fr - k * f0))] / fund for k in range(2, 10)])
+        outvu = 20 * np.log10(np.sqrt(np.mean(seg ** 2)) / (10 ** (-18 / 20)))
+        gr = float(out.split('gr_last ')[1].split()[0])
+        return h, outvu, gr
+
+    # +22 dBu out, attack off (no limiting): input -30 on the dial, output 0, find the level
+    lvl = 0.0
+    for _ in range(4):
+        _, o, _ = measure(997, lvl, in76=-30, out76=0, att76=0)
+        lvl += 18.0 - o
+    h, o, _ = measure(997, lvl, in76=-30, out76=0, att76=0)
+    thd_pct = 100 * np.sqrt(np.sum(h ** 2))
+    ok &= check(f'no limiting, +{o + 4:.1f} dBu out', thd_pct < 0.5, f'THD {thd_pct:.3f} %  H2 {20 * np.log10(h[0]):.1f}  H3 {20 * np.log10(h[1]):.1f} dB')
+    for f0, bar in ((997, 0.5), (50, None), (15000 / 3 - 3, 0.5)):
+        lvl = 4.0
+        for _ in range(5):
+            _, _, gr = measure(f0, lvl, in76=-10, out76=-20, ratio76=3, att76=7, rel76=7)
+            lvl += (7.0 - gr) * 0.25
+        h, o, gr = measure(f0, lvl, in76=-10, out76=-20, ratio76=3, att76=7, rel76=7)
+        thd_pct = 100 * np.sqrt(np.sum(h ** 2))
+        detail = f'{gr:.1f} dB GR: THD {thd_pct:.2f} %  H2 {20 * np.log10(h[0]):.1f}  H3 {20 * np.log10(h[1]):.1f} dB'
+        if bar is None:
+            print(f'  INFO  {f0} Hz limiting 20:1: {detail}')
+        else:
+            ok &= check(f'{f0} Hz limiting 20:1', thd_pct < bar, detail)
+    return ok
+
+
+def clicks76():
+    print('clicks (1176): settings switched during a 220 Hz tone; the largest second difference stays under 4x its steady value')
+    fs = 48000
+    t = np.arange(fs * 4) / fs
+    x = vu_amp(2) * np.sin(2 * np.pi * 220 * t)
+    x2 = np.stack([x, 0.9 * x], 1)
+    ok = True
+    base = dict(in76=-14, out76=-20, att76=3, rel76=5, **M76)
+    for name, change in (('INPUT -14 -> -6', 'in76=-6'), ('OUTPUT -20 -> -10', 'out76=-10'),
+                         ('RATIO 4 -> 20', 'ratio76=3'), ('RATIO 4 -> ALL', 'ratio76=4'),
+                         ('ATTACK 3 -> 7', 'att76=7'), ('ATTACK 3 -> OFF', 'att76=0'), ('RELEASE 5 -> 1', 'rel76=1'),
+                         ('R86 trim null -> 100 ohm', 'trim76=1'), ('Q-bias 1 -> 2 dB', 'qbias76=2'),
+                         ('slot A 1176 -> LA2A', 'a=la2a'), ('slot B OFF -> 1176', 'b=1176'),
+                         ('quality STD -> HQ', 'quality=2'), ('quality STD -> ECO', 'quality=0'),
+                         ('STEREO LINK -> DUAL', 'stereo=1'), ('STEREO LINK -> M/S', 'stereo=2'),
+                         ('SC HPF off -> 200 Hz', 'schpf=200')):
+        y, _ = render(x2, fs, sched=f'2.0:{change}', **base)
+        d2 = np.abs(np.diff(y[:, 0], 2))
+        steady = max(d2[int(1.0 * fs):int(1.9 * fs)].max(), d2[int(3.0 * fs):int(3.9 * fs)].max())
+        around = d2[int(1.95 * fs):int(2.6 * fs)].max()
+        ratio = around / max(steady, 1e-12)
+        ok &= check(name, ratio < 4.0, f'{ratio:.2f}x')
+    return ok
+
+
+def autogain76():
+    import pyloudnorm
+    print('auto gain (1176): integrated loudness after it settles, against the bypassed signal (bar 0.2 dB)')
+    fs = 48000
+    x = programme(fs, 36, 7)
+    meter = pyloudnorm.Meter(fs)
+    start = int(fs * 14)
+    ref = meter.integrated_loudness(x[start:])
+    ok = True
+    worst = 0.0
+    for ratio in (0, 3, 4):
+        for inp in (-24, -12, 0):
+            for outp in (-20, -6):
+                for att in (3, 7):
+                    y, out = render(x, fs, in76=inp, out76=outp, ratio76=ratio, att76=att, rel76=5, ag=1, **M76)
+                    d = meter.integrated_loudness(y[start:]) - ref
+                    gr = float(out.split('gr_last ')[1].split()[0])
+                    locked = ' ag_locked 1' in out
+                    if gr > 12.0:
+                        # hard limiting: the output no longer follows the programme's slow level changes, so a
+                        # held value can't match every later stretch (RELEARN exists for this); listed only
+                        print(f'  INFO  ratio {ratio} in {inp} out {outp} att {att}, {gr:.0f} dB on the meter: {d:+.2f} dB')
+                        continue
+                    worst = max(worst, abs(d))
+                    good = abs(d) <= 0.2 and locked
+                    if not good:
+                        print(f'    ratio {ratio} in {inp} out {outp} att {att}: {d:+.2f} dB (meter {gr:.1f} dB, locked {locked})')
+                    ok &= good
+    return check('grid of 36 settings (up to 12 dB of reduction)', ok, f'worst {worst:.2f} dB')
+
+
+def cpu76():
+    print('cpu (1176): one stereo instance, 48 kHz, block 256')
+    for q in (0, 1, 2):
+        out = subprocess.run([RENDER, '--cpu', 'seconds=10', f'quality={q}', 'a=1176', 'in76=-10'], capture_output=True, text=True, check=True).stdout
+        print('  INFO  ' + ['ECO', 'STD', 'HQ'][q] + ': ' + out.strip())
+    return True
+
+
+CHECKS = {'latency': latency, 'null': null, 'alias': alias, 'thd': thd, 'clicks': clicks, 'autogain': autogain,
+          'latency76': latency76, 'null76': null76, 'alias76': alias76, 'thd76': thd76, 'clicks76': clicks76,
+          'autogain76': autogain76, 'cpu76': cpu76}
 
 if __name__ == '__main__':
-    names = [a for a in sys.argv[1:] if a in CHECKS] or (list(CHECKS) if 'all' in sys.argv[1:] else ['latency', 'null'])
+    names = [a for a in sys.argv[1:] if a in CHECKS]
+    if 'all' in sys.argv[1:]: names = list(CHECKS)
+    elif 'all76' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('76')]
+    names = names or ['latency', 'null']
     allok = True
     for nm in names:
         allok &= CHECKS[nm]()

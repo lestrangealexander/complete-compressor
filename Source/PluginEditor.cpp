@@ -4,6 +4,7 @@
 // and the whole faceplate is scaled for the interface size option.
 #include "PluginEditor.h"
 #include "ParamText.h"
+#include "models/M1176.h"
 
 using namespace cc::ui;
 
@@ -13,7 +14,7 @@ constexpr float kUiScales[] = { 0.75f, 0.9f, 1.0f, 1.25f, 1.5f, 2.0f };
 const char* const kModelDesc[] = { "FET LIMITING AMPLIFIER \xc2\xb7 BLACKFACE LN", "OPTO LEVELING AMPLIFIER \xc2\xb7 TUBE",
                                    "OPTO LEVELING AMPLIFIER \xc2\xb7 SOLID STATE", "VARIABLE-MU TUBE LIMITER",
                                    "ZENER LIMITER \xc2\xb7 TG12413" };
-const char* const kQualityHelp[] = { "ECO: lightest; the LA2A without oversampling",
+const char* const kQualityHelp[] = { "ECO: lightest, for big sessions (aliasing below -85 dB)",
                                      "STD: alias-free for mixing (the default)",
                                      "HQ: the most headroom against aliasing" };
 
@@ -52,7 +53,7 @@ public:
     {
         addAndMakeVisible (reset);
         reset.setTooltip ("Reset this panel (calibration, render quality and the model's extras)");
-        for (auto* c : { &cal, &hf })
+        for (auto* c : { &cal, &hf, &trim, &qbias })
             addAndMakeVisible (c);
         for (auto* c : { &render, &agValue, &relearn, &vintage, &reissue })
             addAndMakeVisible (c);
@@ -65,12 +66,18 @@ public:
         hf.setTooltip ("The LA2A's rear R37 trim: high-frequency emphasis in the sidechain. Drag, or double-click to type");
         vintage.setTooltip ("The 1960s Teletronix voice");
         reissue.setTooltip ("The modern UA reissue voice: a little cleaner and brighter");
+        trim.setTooltip ("The 1176's internal R86 distortion trim. NULL is the factory setting (least distortion); "
+                         "either side adds even harmonics while it compresses. Drag, or double-click to type");
+        qbias.setTooltip ("The 1176's internal Q-bias trim, as the loss it sets at rest (factory: 1 dB). "
+                          "More loss: earlier, softer compression. Drag, or double-click to type");
     }
 
-    void setModelRows (bool la2a)
+    void setModelRows (cc::ModelId m)
     {
-        showLa2a = la2a;
+        rows = m;
+        const bool la2a = m == cc::ModelId::LA2A, m76 = m == cc::ModelId::M1176;
         for (auto* c : std::initializer_list<juce::Component*> { &hf, &vintage, &reissue }) c->setVisible (la2a);
+        for (auto* c : std::initializer_list<juce::Component*> { &trim, &qbias }) c->setVisible (m76);
         layout();
         repaint();
     }
@@ -101,6 +108,8 @@ public:
         place (reissue, right, rw, 162.0f);
         place (vintage, right - rw - 4.0f, vw, 162.0f);
         place (hf, right, hf.idealWidth(), 202.0f);
+        place (trim, right, trim.idealWidth(), 162.0f);
+        place (qbias, right, qbias.idealWidth(), 202.0f);
         reset.setBounds (192, 8, 28, 28);
     }
 
@@ -112,27 +121,29 @@ public:
         g.setColour (col::white);
         g.fillRoundedRectangle (b, 14.0f);
         drawText (g, "ADVANCED", 16.0f, 13.0f + 12.5f * 0.95f, font (Weight::Bold, 12.5f, 2.2f), col::ink, Anchor::Start);
-        const char* labels[] = { "CALIBRATION", "RENDER", "AG", showLa2a ? "VOICE" : "MODEL", showLa2a ? "HF EMPHASIS" : "" };
+        const bool la2a = rows == cc::ModelId::LA2A, m76 = rows == cc::ModelId::M1176, extras = la2a || m76;
+        const char* labels[] = { "CALIBRATION", "RENDER", "AG", la2a ? "VOICE" : (m76 ? "DIST TRIM" : "MODEL"),
+                                 la2a ? "HF EMPHASIS" : (m76 ? "Q-BIAS" : "") };
         for (int i = 0; i < 5; ++i)
         {
             const float top = 42.0f + 40.0f * (float) i;
-            if (i == 4 && ! showLa2a) break;
+            if (i == 4 && ! extras) break;
             g.setColour (col::yellowLn);
             g.fillRect (14.0f, top, 202.0f, 1.5f);
             drawText (g, labels[i], 14.0f, top + 20.0f + 10.5f * 0.36f, font (Weight::Bold, 10.5f, 1.5f), col::ink, Anchor::Start);
         }
-        if (! showLa2a)
+        if (! extras)
             drawText (g, "No extra settings", 216.0f, 162.0f + 20.0f + 10.5f * 0.36f, font (Weight::SemiBold, 10.5f, 0.0f),
                       col::ink.withAlpha (0.75f), Anchor::End);
     }
 
     ResetButton reset;
-    ChipSlider cal, hf;
+    ChipSlider cal, hf, trim, qbias;
     Chip render { "HQ" }, agValue { "LEARNING" }, relearn { "RELEARN" };
     Chip vintage { "VINTAGE", 10.0f, 0.9f }, reissue { "REISSUE", 10.0f, 0.9f };
 
 private:
-    bool showLa2a = true;
+    cc::ModelId rows = cc::ModelId::LA2A;
 };
 
 //==============================================================================
@@ -214,6 +225,27 @@ public:
         prKnob.slider.onDoubleClick = [this] { if (prParam != nullptr) openEntry (*prParam, prKnob.getKnobCentre(), 90); };
         gainKnob.slider.onDoubleClick = [this] { if (gainParam != nullptr) openEntry (*gainParam, gainKnob.getKnobCentre(), 90); };
 
+        // ---- the 1176
+        for (auto* k : { &inKnob, &outKnob, &attKnob, &relKnob })
+            addAndMakeVisible (k);
+        inKnob.placeAt (115.0f, 290.0f);
+        outKnob.placeAt (610.0f, 290.0f);
+        attKnob.placeAt (440.0f, 232.0f);
+        relKnob.placeAt (440.0f, 378.0f);
+        addAndMakeVisible (ratioBox);
+        ratioBox.setBounds (222, 178, 118, 282);
+        for (int i = 0; i < 4; ++i) ratioBox.setCellEnabled (i, true, ratioBox.getNumCells() > i ? juce::String ("Ratio ") + (i == 0 ? "20" : i == 1 ? "12" : i == 2 ? "8" : "4") + ":1" : juce::String());
+        ratioBox.setCellEnabled (4, true, "All buttons in: late, hard, overshooting compression with lots of distortion");
+        ratioBox.onPick = [this] (int i) { if (ratioParam != nullptr) setPlain (*ratioParam, (float) kRatioOfCell[i]); };
+        inKnob.slider.setTooltip ("INPUT: drives the unit; more input, more gain reduction. Drag, or double-click to type");
+        relKnob.slider.setTooltip ("RELEASE: 1 slowest (1.1 s) to 7 fastest (50 ms)");
+        attKnob.slider.setTooltip (juce::String::fromUTF8 ("ATTACK: 1 slowest (800 \xc2\xb5s) to 7 fastest (20 \xc2\xb5s). Fully left clicks into OFF: no compression, just the amplifiers"));
+        for (auto* k : { &inKnob, &outKnob, &attKnob, &relKnob })
+            k->slider.onDoubleClick = [this, k]
+            {
+                if (auto* prm = paramOf (*k)) openEntry (*prm, k->getKnobCentre(), 110);
+            };
+
         // ---- meter and the advanced panel
         addAndMakeVisible (vu);
         vu.setBounds (juce::Rectangle<float> (2.0f * CompVu::kRadius, 2.0f * CompVu::kRadius).withCentre (kVuCentre).toNearestInt());
@@ -241,6 +273,16 @@ public:
         adv.hf.onDoubleClick = [this] { if (hfParam != nullptr) openEntry (*hfParam, adv.getBounds().toFloat().getCentre().withY (339.0f), 90); };
         adv.hf.onValueChange = [this] { adv.layout(); adv.hf.repaint(); };
         adv.reset.onClick = [this] { resetAdvanced(); };
+        adv.trim.format = [] (double v)
+        {
+            if (std::abs (v - cc::m1176::kTrimNull) < 0.004) return juce::String::fromUTF8 ("R86 \xc2\xb7 NULL");
+            return juce::String::fromUTF8 ("R86 \xc2\xb7 ") + juce::String (juce::roundToInt (100.0 * v + 0.5)) + juce::String::fromUTF8 (" \xce\xa9");
+        };
+        adv.qbias.format = [] (double v) { return juce::String (v, 2) + " dB AT REST"; };
+        adv.trim.onDoubleClick = [this] { if (trimParam != nullptr) openEntry (*trimParam, adv.getBounds().toFloat().getCentre().withY (299.0f), 90); };
+        adv.qbias.onDoubleClick = [this] { if (qbiasParam != nullptr) openEntry (*qbiasParam, adv.getBounds().toFloat().getCentre().withY (339.0f), 90); };
+        adv.trim.onValueChange = [this] { adv.layout(); adv.trim.repaint(); };
+        adv.qbias.onValueChange = [this] { adv.layout(); adv.qbias.repaint(); };
 
         // ---- shared controls along the bottom
         addAndMakeVisible (scHpf);
@@ -353,7 +395,35 @@ public:
         });
         modeAtt->sendInitialUpdate();
         voiceAtt->sendInitialUpdate();
-        adv.setModelRows (la2a);
+
+        // the 1176's controls likewise (its trims belong to the unit)
+        const bool m76 = shown == cc::ModelId::M1176;
+        for (auto* c : std::initializer_list<juce::Component*> { &inKnob, &outKnob, &attKnob, &relKnob, &ratioBox })
+            c->setVisible (m76);
+        const auto id76 = [slot, ch] (const char* control, bool perChannel)
+        { return ParamIDs::slotParam (slot, "1176", control, perChannel ? ch : 0); };
+        inParam = &param (proc, id76 ("in", true));
+        outParam = &param (proc, id76 ("out", true));
+        attParam = &param (proc, id76 ("att", true));
+        relParam = &param (proc, id76 ("rel", true));
+        ratioParam = &param (proc, id76 ("ratio", true));
+        trimParam = &param (proc, id76 ("trim", false));
+        qbiasParam = &param (proc, id76 ("qbias", false));
+        inAtt.reset(); outAtt.reset(); attAtt.reset(); relAtt.reset(); ratioAtt.reset(); trimAtt.reset(); qbiasAtt.reset();
+        inAtt = std::make_unique<juce::SliderParameterAttachment> (*inParam, inKnob.slider);
+        outAtt = std::make_unique<juce::SliderParameterAttachment> (*outParam, outKnob.slider);
+        attAtt = std::make_unique<juce::SliderParameterAttachment> (*attParam, attKnob.slider);
+        relAtt = std::make_unique<juce::SliderParameterAttachment> (*relParam, relKnob.slider);
+        trimAtt = std::make_unique<juce::SliderParameterAttachment> (*trimParam, adv.trim);
+        qbiasAtt = std::make_unique<juce::SliderParameterAttachment> (*qbiasParam, adv.qbias);
+        ratioAtt = std::make_unique<juce::ParameterAttachment> (*ratioParam, [this] (float v)
+        {
+            const int r = juce::jlimit (0, 4, juce::roundToInt (v));
+            for (int i = 0; i < 5; ++i)
+                if (kRatioOfCell[i] == r) ratioBox.setSelected (i);
+        });
+        ratioAtt->sendInitialUpdate();
+        adv.setModelRows (shown);
         refreshMakeup();
         repaint();
     }
@@ -365,6 +435,18 @@ public:
         gainKnob.setValueColour (agOn ? col::yellow : col::white);
         gainKnob.slider.setTooltip (agOn ? "AG is on: it holds the level, so GAIN sets how hard the tube amplifier is driven"
                                          : "Makeup gain");
+        outKnob.setValueColour (agOn ? col::yellow : col::white);
+        outKnob.slider.setTooltip (agOn ? "AG is on: it holds the level, so OUTPUT sets how hard the line amplifier is driven. Double-click to type"
+                                        : "OUTPUT: the line amplifier's level. Double-click to type");
+    }
+
+    juce::RangedAudioParameter* paramOf (const FaceKnob& k) const
+    {
+        if (&k == &inKnob) return inParam;
+        if (&k == &outKnob) return outParam;
+        if (&k == &attKnob) return attParam;
+        if (&k == &relKnob) return relParam;
+        return nullptr;
     }
 
     cc::ModelId rawModel (int slot) const
@@ -485,6 +567,8 @@ public:
         setPlain (param (proc, ParamIDs::renderQuality), 2.0f);
         if (voiceParam != nullptr) setPlain (*voiceParam, 0.0f);
         if (hfParam != nullptr) setPlain (*hfParam, 50.0f);
+        if (trimParam != nullptr) setPlain (*trimParam, cc::m1176::kTrimNull);
+        if (qbiasParam != nullptr) setPlain (*qbiasParam, 1.0f);
     }
 
     void setReadout (const juce::String& s)
@@ -511,6 +595,16 @@ public:
     FaceKnob gainKnob { "GAIN", FaceKnob::Size::Big, false, { { 0.0f, "0" }, { 0.2f, "20" }, { 0.4f, "40" }, { 0.6f, "60" }, { 0.8f, "80" }, { 1.0f, "100" } } };
     Segments modeBox { { "COMPRESS", "LIMIT" }, { true, "MODE", 32.0f, 15.0f, 2.0f, 12.5f, 2.2f } };
 
+    static inline const std::vector<FaceKnob::Mark> kDial { { 0.0f, juce::String::fromUTF8 ("\xe2\x88\x9e") }, { 0.25f, "40" }, { 0.5f, "30" }, { 0.75f, "20" }, { 1.0f, "0" } };
+    static constexpr int kRatioOfCell[5] = { 3, 2, 1, 0, 4 };   // the buttons top to bottom: 20, 12, 8, 4, ALL
+    FaceKnob inKnob { "INPUT", FaceKnob::Size::Big, false, kDial };
+    FaceKnob outKnob { "OUTPUT", FaceKnob::Size::Big, false, kDial };
+    FaceKnob attKnob { "ATTACK", FaceKnob::Size::Small, false, { { 0.0f, "OFF" }, { 0.12f, "1" }, { 0.12f + 0.88f / 6.0f, "2" }, { 0.12f + 0.88f * 2.0f / 6.0f, "3" },
+                                                                 { 0.12f + 0.88f * 3.0f / 6.0f, "4" }, { 0.12f + 0.88f * 4.0f / 6.0f, "5" }, { 0.12f + 0.88f * 5.0f / 6.0f, "6" }, { 1.0f, "7" } } };
+    FaceKnob relKnob { "RELEASE", FaceKnob::Size::Small, false, { { 0.0f, "1" }, { 1.0f / 6.0f, "2" }, { 2.0f / 6.0f, "3" }, { 0.5f, "4" },
+                                                                  { 4.0f / 6.0f, "5" }, { 5.0f / 6.0f, "6" }, { 1.0f, "7" } } };
+    Segments ratioBox { { "20", "12", "8", "4", "ALL" }, { true, "RATIO", 32.0f, 18.0f, 2.0f, 12.5f, 2.2f } };
+
     CompVu vu;
     RoundButton advButton { "ADV", true, 12.0f, 1.0f };
     AdvPanel adv;
@@ -532,6 +626,15 @@ public:
     juce::RangedAudioParameter* hfParam = nullptr;
     std::unique_ptr<juce::SliderParameterAttachment> prAtt, gainAtt, hfAtt;
     std::unique_ptr<juce::ParameterAttachment> modeAtt, voiceAtt;
+    juce::RangedAudioParameter* inParam = nullptr;
+    juce::RangedAudioParameter* outParam = nullptr;
+    juce::RangedAudioParameter* attParam = nullptr;
+    juce::RangedAudioParameter* relParam = nullptr;
+    juce::RangedAudioParameter* ratioParam = nullptr;
+    juce::RangedAudioParameter* trimParam = nullptr;
+    juce::RangedAudioParameter* qbiasParam = nullptr;
+    std::unique_ptr<juce::SliderParameterAttachment> inAtt, outAtt, attAtt, relAtt, trimAtt, qbiasAtt;
+    std::unique_ptr<juce::ParameterAttachment> ratioAtt;
 
     struct ClickAway final : juce::MouseListener
     {

@@ -5,7 +5,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal binary")
 endif()
 
-project(CompleteCompressor VERSION 0.2.0 LANGUAGES C CXX)
+project(CompleteCompressor VERSION 0.3.0 LANGUAGES C CXX)
 add_compile_definitions(CC_VERSION_STRING="${PROJECT_VERSION}")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -21,7 +21,8 @@ add_library(cc_engine STATIC
     Source/engine/Engine.cpp
     Source/engine/Slot.cpp
     Source/models/La2a.cpp
-    Source/models/TubeAmp.cpp)
+    Source/models/TubeAmp.cpp
+    Source/models/M1176.cpp)
 target_include_directories(cc_engine PUBLIC Source)
 set_target_properties(cc_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)

@@ -28,6 +28,12 @@ juce::String slotParam (int slot, const char* model, const char* control, int ch
 /** The LA2A's per-channel controls, and the ones that belong to the unit as a whole. */
 inline constexpr const char* la2aChannelControls[] = { "pr", "gain", "mode" };
 inline constexpr const char* la2aUnitControls[] = { "voice", "hf" };
+
+/** The 1176's controls, all per channel: INPUT, OUTPUT (dial positions 0..1), ATTACK (0 = OFF, 1..7),
+    RELEASE (1..7), RATIO (4, 8, 12, 20, ALL). */
+inline constexpr const char* m1176Controls[] = { "in", "out", "att", "rel", "ratio" };
+/** The 1176's internal trims (one per unit): R86 distortion trim and the Q-bias (as its loss at rest). */
+inline constexpr const char* m1176UnitControls[] = { "trim", "qbias" };
 } // namespace ParamIDs
 
 class CompleteCompressorProcessor final : public juce::AudioProcessor
@@ -103,6 +109,8 @@ private:
         std::atomic<float>* bypass = nullptr;
         std::atomic<float>* la2a[2][2][3] {};   // [slot][channel][PR, GAIN, MODE]
         std::atomic<float>* la2aUnit[2][2] {};  // [slot][VOICE, HF]
+        std::atomic<float>* m1176[2][2][5] {};  // [slot][channel][INPUT, OUTPUT, ATTACK, RELEASE, RATIO]
+        std::atomic<float>* m1176Unit[2][2] {}; // [slot][R86 TRIM, Q-BIAS]
     } raw;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CompleteCompressorProcessor)
