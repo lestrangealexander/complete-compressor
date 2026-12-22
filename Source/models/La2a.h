@@ -169,10 +169,9 @@ private:
     // controls (targets and smoothed values)
     double prTarget[2] = {}, gainTarget[2] = {}, hfTarget = 0.5;
     double prGain[2] = {}, smoothK = 0.001;
-    // GAIN moves along a straight line in dB over 20 ms, the same shape as auto gain's compensation, so with
-    // AG on a GAIN move changes the drive but not the level
-    double gainDb[2] = {}, gainDbStep[2] = {}, ampGain[2] = { 1.0, 1.0 };
-    int gainLeft[2] = {}, gainSteps = 1;
+    // GAIN moves through two one-pole stages in dB: no corner where a move starts or ends, even one of 100 dB,
+    // so turning GAIN right down fades out without a click
+    double gainDb[2] = {}, gainDb1[2] = {}, gainDbTarget[2] = {}, ampGain[2] = { 1.0, 1.0 }, glideK = 0.001;
     // COMPRESS / LIMIT: how much of the 2.7k the sidechain sits above (0 compress, 1 limit), moved over
     // 20 ms so the switch doesn't click
     double limitAmt[2] = {}, limitTarget[2] = {};

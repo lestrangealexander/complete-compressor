@@ -5,11 +5,37 @@ slots: 1176 (Blackface LN), LA2A, LA3A, 670 and TG (the Chandler TG12413 Zener L
 follows its real circuit stage by stage, is oversampled with linear-phase filters at a constant latency,
 and is tuned to measurements of the hardware.
 
-**Status: phase 2.** The plugin shell, the LA2A and the 1176 are built. The LA3A, 670 and TG are greyed
-out on the faceplate until their phases arrive (next is the LA3A). The LA2A is fitted to recordings of
+**Status: phase 3.** The plugin shell, the LA2A, the 1176 and the LA3A are built. The 670, TG and the Neve
+33609 are greyed out on the faceplate until their phases arrive. The LA2A is fitted to recordings of
 a real Teletronix LA-2A (the SignalTrain data set, below); its vintage voice is the default and the
 reissue voice is in the advanced panel. The 1176 is derived from UREI's Rev D schematic, checked stage
 by stage against a circuit simulation and tuned to published measurements of a vintage Blackface.
+
+### What the LA3A models (v0.4)
+
+The UREI LA-3A from its schematic (C/1186 rev E) and UREI's manual, everything in the signal path except phase:
+
+- **The optical attenuator as drawn**: the input transformer's high-impedance winding (loaded by R2) into
+  R1 68k with C15 across it, the T4B's photocell, and the GAIN and PEAK REDUCTION pots both loading it.
+  COMPRESS/LIMIT keeps or shorts R3 between the two pots' nodes, so in LIMIT the detector also hears some of
+  the uncompressed signal. C15 lifts the top a little more as the cell is lit.
+- **The T4B**: the same cell as the LA2A's (UREI used one part in both), with the LA2A's fitted physics.
+- **The detector as built**: PEAK REDUCTION into C6 and Q7 (its own high-pass in the tens of Hz), the rear
+  HF contour in Q7's emitter (R28, R29, C7), the lamp driver with C13's low-frequency shelf, the step-up to
+  the panel and the driver's swing. The driver lights the panel harder than the LA2A's 6AQ5, so a big peak is
+  caught in about a millisecond while small ones take a few: the LA3A's attack.
+- **The solid-state amplifier**: heavy feedback, so clean until its output stage meets the +27 V rail
+  (+27 dBm on peaks, a little sooner below the half-supply point than above); transformers with core
+  saturation and hysteresis.
+- **The rear GAIN switch** (30 or 50 dB: the input pad) and **HF contour**, in ADV.
+
+Tuned to UREI's figures: 50 dB of gain (30 with the pad), +27 dBm peaks, 0.03 % THD at +24 dBm (UREI: under
+0.35 %), flat to −0.3 dB at 20 kHz; the static curves of UREI's own GR plot for COMPRESS and LIMIT within
+0.32 dB rms; half the reduction back in about 45 ms, the rest over seconds; the HF contour about 7–10 dB
+more reduction at 15 kHz fully up. Tools/la3a/NOTES.md lists every source and choice.
+
+Left out: noise and hum. Open: a steady 50 Hz tone at 15 dB of reduction distorts more in the model
+(about 3 %, as the LA2A's cell does) than Teletronix's figure for programme (0.7 %).
 
 ### What the 1176 models (v0.3)
 
@@ -44,8 +70,6 @@ the FET's pinch-off further would close that gap but shorten the release tail, s
 
 Left out: the frequency response is flat (UA specify ±1 dB 20 Hz-20 kHz; the output transformer's
 data aren't published, so its low-frequency behaviour would be a guess); noise and hum.
-
-### What the LA2A models (v0.2)
 
 ### What the LA2A models (v0.2)
 
@@ -111,10 +135,10 @@ Presets are stored in `~/Library/Audio/Presets/Sound Aquarium/Complete Compresso
 |---|---|
 | SLOT A / SLOT B | the two slots: A runs first, then B. Each keeps its own settings; B can be OFF |
 | 1176 · LA2A · LA3A · 670 · TG · 33609 | the unit in the slot shown (units still being built are greyed; slot B also has OFF). Changing it crossfades with the level matched, so it neither clicks nor jumps |
-| PEAK REDUCTION, GAIN, MODE | the LA2A's own controls, as on the hardware |
+| PEAK REDUCTION, GAIN, MODE | the LA2A's and the LA3A's own controls, as on the hardware |
 | INPUT, OUTPUT, ATTACK, RELEASE, RATIO | the 1176's own controls: dials marked in dB of attenuation (∞ to 0), ATTACK and RELEASE 1 (slowest) to 7 (fastest) with their nominal times, ATTACK OFF at the end of its travel, the ratio buttons and ALL (every button in) |
 | GR / IN / OUT | what the meter shows: gain reduction, input or output VU |
-| ADV | calibration (0 VU = −18 dBFS by default), render quality, auto gain's held value with RELEARN, the LA2A's voice (vintage or reissue) and HF emphasis (the rear R37 trim), and the 1176's internal R86 distortion trim and Q-bias. The arrow resets this panel |
+| ADV | calibration (0 VU = −18 dBFS by default), render quality, auto gain's held value with RELEARN, the LA2A's voice (vintage or reissue) and HF emphasis (the rear R37 trim), the LA3A's rear GAIN switch (30 dB with its pad in, the default for line level, or 50 dB) and HF contour (R28: up to about 10 dB more reduction at 15 kHz), and the 1176's internal R86 distortion trim and Q-bias. The arrow resets this panel |
 | SC HPF | 12 dB/oct high-pass on what the detector hears, 20 to 500 Hz, or OFF. Both units detect after their own gain cell, so the filter works on the signal ahead of the cell: it can't turn the cell's gain changes on a low note into edges the detector would answer with more reduction. Moving or switching it glides |
 | STEREO | LINK: one detector for both channels. DUAL: independent channels. M/S: mid and side. When not linked, the panel header picks which channel's controls are shown, and the meter's second needle shows the other channel |
 | EXT KEY | the detector listens to the host's sidechain input (faint when the host sends none) |

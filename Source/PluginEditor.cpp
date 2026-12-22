@@ -75,8 +75,15 @@ public:
     void setModelRows (cc::ModelId m)
     {
         rows = m;
-        const bool la2a = m == cc::ModelId::LA2A, m76 = m == cc::ModelId::M1176;
-        for (auto* c : std::initializer_list<juce::Component*> { &hf, &vintage, &reissue }) c->setVisible (la2a);
+        const bool la2a = m == cc::ModelId::LA2A, la3a = m == cc::ModelId::LA3A, m76 = m == cc::ModelId::M1176;
+        for (auto* c : std::initializer_list<juce::Component*> { &hf, &vintage, &reissue }) c->setVisible (la2a || la3a);
+        // the LA3A's rear GAIN switch takes the LA2A's voice chips
+        vintage.setButtonText (la3a ? "30 dB" : "VINTAGE");
+        reissue.setButtonText (la3a ? "50 dB" : "REISSUE");
+        vintage.setTooltip (la3a ? "The rear GAIN switch at 30 dB: its pad in, for line-level sources (the default)" : "The 1960s Teletronix voice");
+        reissue.setTooltip (la3a ? "The rear GAIN switch at 50 dB: no pad (UREI: for sources under 0 dBm)" : "The modern UA reissue voice: a little cleaner and brighter");
+        hf.setTooltip (la3a ? "The LA3A's rear HF contour (R28): more gain reduction above 1 kHz, about 10 dB more at 15 kHz fully up. Drag, or double-click to type"
+                            : "The LA2A's rear R37 trim: high-frequency emphasis in the sidechain. Drag, or double-click to type");
         for (auto* c : std::initializer_list<juce::Component*> { &trim, &qbias }) c->setVisible (m76);
         layout();
         repaint();
@@ -121,9 +128,10 @@ public:
         g.setColour (col::white);
         g.fillRoundedRectangle (b, 14.0f);
         drawText (g, "ADVANCED", 16.0f, 13.0f + 12.5f * 0.95f, font (Weight::Bold, 12.5f, 2.2f), col::ink, Anchor::Start);
-        const bool la2a = rows == cc::ModelId::LA2A, m76 = rows == cc::ModelId::M1176, extras = la2a || m76;
-        const char* labels[] = { "CALIBRATION", "RENDER", "AG", la2a ? "VOICE" : (m76 ? "DIST TRIM" : "MODEL"),
-                                 la2a ? "HF EMPHASIS" : (m76 ? "Q-BIAS" : "") };
+        const bool la2a = rows == cc::ModelId::LA2A, la3a = rows == cc::ModelId::LA3A, m76 = rows == cc::ModelId::M1176;
+        const bool extras = la2a || la3a || m76;
+        const char* labels[] = { "CALIBRATION", "RENDER", "AG", la2a ? "VOICE" : (la3a ? "GAIN RANGE" : (m76 ? "DIST TRIM" : "MODEL")),
+                                 la2a ? "HF EMPHASIS" : (la3a ? "HF CONTOUR" : (m76 ? "Q-BIAS" : "")) };
         for (int i = 0; i < 5; ++i)
         {
             const float top = 42.0f + 40.0f * (float) i;
@@ -269,7 +277,12 @@ public:
         adv.relearn.onClick = [this] { proc.getEngine().relearnAutoGain(); };
         adv.vintage.onClick = [this] { if (voiceParam != nullptr) setPlain (*voiceParam, 0.0f); };
         adv.reissue.onClick = [this] { if (voiceParam != nullptr) setPlain (*voiceParam, 1.0f); };
-        adv.hf.format = [] (double v) { return juce::String::fromUTF8 ("R37 \xc2\xb7 ") + juce::String (juce::roundToInt (v)) + " %"; };
+        adv.hf.format = [this] (double v)
+        {
+            if (shownModel() == cc::ModelId::LA3A)
+                return juce::String::fromUTF8 ("R28 \xc2\xb7 ") + (v < 0.05 ? juce::String ("FLAT") : juce::String (juce::roundToInt (v)) + " %");
+            return juce::String::fromUTF8 ("R37 \xc2\xb7 ") + juce::String (juce::roundToInt (v)) + " %";
+        };
         adv.hf.onDoubleClick = [this] { if (hfParam != nullptr) openEntry (*hfParam, adv.getBounds().toFloat().getCentre().withY (339.0f), 90); };
         adv.hf.onValueChange = [this] { adv.layout(); adv.hf.repaint(); };
         adv.reset.onClick = [this] { resetAdvanced(); };
@@ -371,16 +384,18 @@ public:
                                           : (c == 0 ? "CH 1" : "CH 2"));
         }
 
-        // the LA2A's controls follow the slot and channel shown
-        const bool la2a = shown == cc::ModelId::LA2A;
+        // the LA2A's controls follow the slot and channel shown; the LA3A has the same front panel, so the
+        // same controls serve it (its rear GAIN switch takes the voice chips)
+        const bool la3a = shown == cc::ModelId::LA3A, opto = shown == cc::ModelId::LA2A || la3a;
         for (auto* c : std::initializer_list<juce::Component*> { &prKnob, &gainKnob, &modeBox })
-            c->setVisible (la2a);
-        const auto id = [slot, ch] (const char* control, bool perChannel)
-        { return ParamIDs::slotParam (slot, "la2a", control, perChannel ? ch : 0); };
+            c->setVisible (opto);
+        const char* optoId = la3a ? "la3a" : "la2a";
+        const auto id = [slot, ch, optoId] (const char* control, bool perChannel)
+        { return ParamIDs::slotParam (slot, optoId, control, perChannel ? ch : 0); };
         prParam = &param (proc, id ("pr", true));
         gainParam = &param (proc, id ("gain", true));
         modeParam = &param (proc, id ("mode", true));
-        voiceParam = &param (proc, id ("voice", false));
+        voiceParam = &param (proc, id (la3a ? "range" : "voice", false));
         hfParam = &param (proc, id ("hf", false));
         // the old attachments go first, or they would write the new parameter's value into the old one
         prAtt.reset(); gainAtt.reset(); hfAtt.reset(); modeAtt.reset(); voiceAtt.reset();
@@ -433,7 +448,8 @@ public:
     void refreshMakeup (bool agOn)
     {
         gainKnob.setValueColour (agOn ? col::yellow : col::white);
-        gainKnob.slider.setTooltip (agOn ? "AG is on: it holds the level, so GAIN sets how hard the tube amplifier is driven"
+        gainKnob.slider.setTooltip (agOn ? (shownModel() == cc::ModelId::LA3A ? "AG is on: it holds the level, so GAIN sets how hard the amplifier is driven"
+                                                                              : "AG is on: it holds the level, so GAIN sets how hard the tube amplifier is driven")
                                          : "Makeup gain");
         outKnob.setValueColour (agOn ? col::yellow : col::white);
         outKnob.slider.setTooltip (agOn ? "AG is on: it holds the level, so OUTPUT sets how hard the line amplifier is driven. Double-click to type"
@@ -498,6 +514,12 @@ public:
         {
             drawText (g, modelName (m) + " COMES IN A LATER BUILD", cx, 292.0f, font (Weight::Bold, 18.0f, 3.0f), col::white);
             drawText (g, "Until then this slot passes the signal through untouched", cx, 320.0f, font (Weight::Medium, 14.0f, 0.4f), col::white);
+        }
+        else if (m == cc::ModelId::LA3A)
+        {
+            const int r = voiceParam != nullptr ? juce::roundToInt (voiceParam->convertFrom0to1 (voiceParam->getValue())) : 0;
+            drawText (g, juce::String::fromUTF8 ("GAIN \xc2\xb7 ") + (r == 0 ? "30 dB" : "50 dB"), 370.0f, 395.0f,
+                      font (Weight::Bold, 11.0f, 1.6f), col::ink.withAlpha (0.75f));
         }
         else if (m == cc::ModelId::LA2A)
         {
@@ -566,7 +588,7 @@ public:
         setPlain (param (proc, ParamIDs::calibration), -18.0f);
         setPlain (param (proc, ParamIDs::renderQuality), 2.0f);
         if (voiceParam != nullptr) setPlain (*voiceParam, 0.0f);
-        if (hfParam != nullptr) setPlain (*hfParam, 50.0f);
+        if (hfParam != nullptr) setPlain (*hfParam, shownModel() == cc::ModelId::LA3A ? 0.0f : 50.0f);
         if (trimParam != nullptr) setPlain (*trimParam, cc::m1176::kTrimNull);
         if (qbiasParam != nullptr) setPlain (*qbiasParam, 1.0f);
     }

@@ -283,6 +283,7 @@ void M1176::prepare (double r, int f, int quality, int maxBlock)
     rate = r;
     factor = std::max (1, f);
     rampSteps = std::max (1, (int) std::lround (0.02 * rate));
+    glideK = 1.0 - std::exp (-1.0 / (rate * 0.005));
     if (! curvesBuilt)
     {
         preCurve.build ([] (double u) { return clip8 (u) - u; }, -8.0, 8.0, 4097);
@@ -360,8 +361,8 @@ void M1176::reset()
         c.inHp.reset(); c.scHp.reset(); c.scHpRes.reset(); c.lineResHp.reset(); c.cellResHp.reset();
         c.pre = {}; c.line = {};
         c.pad.reset();
-        c.inDb = c.inTarget; c.outDb = c.outTarget;
-        c.inLeft = c.outLeft = 0;
+        c.inDb = c.inDb1 = std::max (c.inTarget, -120.0);
+        c.outDb = c.outDb1 = std::max (c.outTarget, -120.0);
         std::fill (c.ab.begin(), c.ab.end(), (float) c.inDb);
         {
             const float st = (float) (c.inDb + c.outDb + 20.0 * std::log10 (tune.kIn * tune.preGain * tune.lineGain * restGain (b.w)));
@@ -382,18 +383,8 @@ void M1176::setParams (const StereoParams& sp, const SharedParams& s)
         const auto& q = sp.ch[c];
         auto& st = ch[(size_t) c];
         const double inT = m1176::dialDb (q[m1176::Input]), outT = m1176::dialDb (q[m1176::Output]);
-        if (inT != st.inTarget)
-        {
-            st.inTarget = inT;
-            st.inLeft = rampSteps;
-            st.inStep = (std::max (inT, -120.0) - std::max (st.inDb, -120.0)) / rampSteps;
-        }
-        if (outT != st.outTarget)
-        {
-            st.outTarget = outT;
-            st.outLeft = rampSteps;
-            st.outStep = (std::max (outT, -120.0) - std::max (st.outDb, -120.0)) / rampSteps;
-        }
+        st.inTarget = inT;
+        st.outTarget = outT;
         const int ratio = std::clamp ((int) std::lround (q[m1176::Ratio]), 0, 4);
         if (ratio != st.ratio) { st.ratioFrom = st.ratio; st.ratio = ratio; st.ratioMix = 0.0; }
         st.attackOff = q[m1176::Attack] < 0.5f;
@@ -551,7 +542,15 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
         double* kb = s.kb.data() + 2 * kHalf;
         for (int i = 0; i < n; ++i)
         {
-            if (s.inLeft > 0) { s.inDb += s.inStep; if (--s.inLeft == 0) s.inDb = s.inTarget; k[c].aIn = dbToGain (s.inDb); }
+            {
+                const double tgt = std::max (s.inTarget, -120.0);
+                if (std::abs (tgt - s.inDb) > 1.0e-5 || std::abs (tgt - s.inDb1) > 1.0e-5)
+                {
+                    s.inDb1 += glideK * (tgt - s.inDb1);
+                    s.inDb += glideK * (s.inDb1 - s.inDb);
+                    k[c].aIn = dbToGain (s.inDb);
+                }
+            }
             // input transformer at the line level (flux: saturation and hysteresis), then the INPUT control
             // across its secondary
             double x = s.inHp.process (io[c][i]);
@@ -596,7 +595,15 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
         for (int c = 0; c < numCh; ++c)
         {
             auto& s = ch[(size_t) c];
-            if (s.outLeft > 0) { s.outDb += s.outStep; if (--s.outLeft == 0) s.outDb = s.outTarget; k[c].aOut = dbToGain (s.outDb); }
+            {
+                const double tgt = std::max (s.outTarget, -120.0);
+                if (std::abs (tgt - s.outDb) > 1.0e-5 || std::abs (tgt - s.outDb1) > 1.0e-5)
+                {
+                    s.outDb1 += glideK * (tgt - s.outDb1);
+                    s.outDb += glideK * (s.outDb1 - s.outDb);
+                    k[c].aOut = dbToGain (s.outDb);
+                }
+            }
 
             // the FET cell: its gate takes half of C22 at once and the other half through C9
             const double v66 = link ? ch[0].v66f : s.v66f;

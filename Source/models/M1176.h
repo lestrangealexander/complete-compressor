@@ -137,8 +137,9 @@ private:
         OnePole cellResHp;   // ... and the FET cell's
         AdaaCurve::State pre, line;
         Delay pad;
-        double inDb = -24.0, outDb = -20.0, inStep = 0.0, outStep = 0.0;
-        int inLeft = 0, outLeft = 0;
+        // INPUT and OUTPUT move through two one-pole stages in dB (no corner where a move starts or ends, so
+        // turning one right down fades out without a click)
+        double inDb = -24.0, outDb = -20.0, inDb1 = -24.0, outDb1 = -20.0;
         double inTarget = -24.0, outTarget = -20.0;
         int ratio = 0, ratioFrom = 0;     // a change of ratio glides from the old buttons over 20 ms
         double ratioMix = 1.0;              // 0 = all ratioFrom, 1 = all ratio
@@ -175,6 +176,7 @@ private:
     float scHpfHz = 0.0f;
     std::array<float, 2> grDb {}, cellGrDb {};
     int rampSteps = 1;
+    double glideK = 0.001;
 };
 
 } // namespace cc

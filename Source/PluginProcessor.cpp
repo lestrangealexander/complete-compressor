@@ -4,6 +4,7 @@
 #include "ParamText.h"
 #include "models/La2a.h"
 #include "models/M1176.h"
+#include "models/La3a.h"
 
 juce::String ParamIDs::slotParam (int slot, const char* model, const char* control, int channel)
 {
@@ -169,6 +170,41 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
                     .withValueFromStringFunction (parser (1.0f))));
         }
 
+        // the LA3A: as the LA2A's front panel, plus its rear GAIN switch and HF contour
+        for (int c = 0; c < 2; ++c)
+        {
+            const auto prefix3 = String (s == 0 ? "A " : "B ") + "LA3A ";
+            const auto suffix = c == 0 ? String() : String (" Ch 2");
+            auto knob = [&] (const char* id, const char* name, float def)
+            {
+                layout.add (std::make_unique<AudioParameterFloat> (
+                    ParameterID { ParamIDs::slotParam (s, "la3a", id, c), 1 }, prefix3 + name + suffix,
+                    NormalisableRange<float> { 0.0f, 100.0f, 0.1f }, def,
+                    AudioParameterFloatAttributes()
+                        .withStringFromValueFunction ([] (float v, int) { return plainNumber (v); })
+                        .withValueFromStringFunction (parser (def))));
+            };
+            knob ("pr", "Peak Reduction", 40.0f);
+            knob ("gain", "Gain", 40.0f);
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::slotParam (s, "la3a", "mode", c), 1 },
+                                                                prefix3 + "Mode" + suffix, StringArray { "Compress", "Limit" }, 0));
+        }
+        {
+            const auto prefix3 = String (s == 0 ? "A " : "B ") + "LA3A ";
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::slotParam (s, "la3a", "range"), 1 },
+                                                                prefix3 + "Gain Range", StringArray { "30 dB", "50 dB" }, 0));
+            layout.add (std::make_unique<AudioParameterFloat> (
+                ParameterID { ParamIDs::slotParam (s, "la3a", "hf"), 1 }, prefix3 + "HF Contour",
+                NormalisableRange<float> { 0.0f, 100.0f, 0.1f }, 0.0f,
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int) { return v < 0.05f ? juce::String ("FLAT") : plainNumber (v) + " %"; })
+                    .withValueFromStringFunction ([] (const juce::String& t)
+                    {
+                        if (t.trim().startsWithIgnoreCase ("flat")) return 0.0f;
+                        return juce::jlimit (0.0f, 100.0f, cc::parseTypedValue (t, false, {}).value_or (0.0f));
+                    })));
+        }
+
         const auto prefix = String (s == 0 ? "A " : "B ") + "LA2A ";
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::slotParam (s, "la2a", "voice"), 1 }, prefix + "Voice",
                                                             StringArray { "Vintage", "Reissue" }, 0));
@@ -257,6 +293,11 @@ CompleteCompressorProcessor::CompleteCompressorProcessor()
                 raw.m1176[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "1176", ParamIDs::m1176Controls[i], c));
         for (int i = 0; i < 2; ++i)
             raw.m1176Unit[s][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "1176", ParamIDs::m1176UnitControls[i]));
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 3; ++i)
+                raw.la3a[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "la3a", ParamIDs::la3aChannelControls[i], c));
+        for (int i = 0; i < 2; ++i)
+            raw.la3aUnit[s][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "la3a", ParamIDs::la3aUnitControls[i]));
     }
     bypassParam = apvts.getParameter (ParamIDs::bypass);
     setLatencySamples (cc::Engine::latencySamples());
@@ -324,6 +365,17 @@ cc::EngineParams CompleteCompressorProcessor::readParams() const
             v[cc::m1176::DistTrim] = raw.m1176Unit[s][0]->load();
             v[cc::m1176::QBias] = raw.m1176Unit[s][1]->load();
         }
+        auto& s3 = p.slotParams[s][(int) cc::ModelId::LA3A];
+        for (int c = 0; c < 2; ++c)
+        {
+            const int src = linked ? 0 : c;
+            auto& v = s3.ch[c];
+            v[cc::la3a::PeakReduction] = raw.la3a[s][src][0]->load();
+            v[cc::la3a::Gain] = raw.la3a[s][src][1]->load();
+            v[cc::la3a::Mode] = raw.la3a[s][src][2]->load();
+            v[cc::la3a::Range] = raw.la3aUnit[s][0]->load();
+            v[cc::la3a::HfContour] = raw.la3aUnit[s][1]->load();
+        }
     }
     p.quality = (int) std::lround (raw.quality->load());
     p.renderQuality = (int) std::lround (raw.renderQuality->load());
@@ -357,6 +409,7 @@ void CompleteCompressorProcessor::copyChannelOneToTwo()
     {
         for (auto* id : ParamIDs::la2aChannelControls) copy (s, "la2a", id);
         for (auto* id : ParamIDs::m1176Controls) copy (s, "1176", id);
+        for (auto* id : ParamIDs::la3aChannelControls) copy (s, "la3a", id);
     }
 }
 

@@ -11,7 +11,7 @@ inline constexpr int kNumModels = 6;
 inline constexpr const char* kModelNames[kNumModels] = { "1176", "LA2A", "LA3A", "670", "TG", "33609" };
 
 /** True for the models built so far (the others are greyed out on the faceplate). */
-inline constexpr bool modelAvailable (ModelId m) noexcept { return m == ModelId::LA2A || m == ModelId::M1176; }
+inline constexpr bool modelAvailable (ModelId m) noexcept { return m == ModelId::LA2A || m == ModelId::M1176 || m == ModelId::LA3A; }
 
 /** A model's own controls, as plain values in the units shown on the faceplate. Each model documents its
     indices (La2a.h for the LA2A). */
@@ -92,6 +92,9 @@ inline double targetRateFor (ModelId m, int quality) noexcept
     // the 1176: its FET cell and fast rectifier need 4x even at ECO (STD and ECO differ in how finely the
     // rectifier is stepped between samples)
     if (m == ModelId::M1176) { constexpr double r[3] = { 176400.0, 176400.0, 352800.0 }; return r[quality]; }
+    // the LA3A: its solid-state amplifier meets its rail hard (read with ADAA), and its lamp driver too; ECO
+    // differs from STD in how often the photocell is updated
+    if (m == ModelId::LA3A) { constexpr double r[3] = { 176400.0, 176400.0, 352800.0 }; return r[quality]; }
     constexpr double r[3] = { 88200.0, 176400.0, 352800.0 };
     return r[quality];
 }

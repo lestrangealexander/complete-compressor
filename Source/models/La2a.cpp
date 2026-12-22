@@ -122,7 +122,7 @@ void La2a::prepare (double r, int f, int q, int block)
         curvesBuilt = true;
     }
     rebuildFilters (true);
-    gainSteps = std::max (1, (int) std::lround (rate * 0.02));
+    glideK = 1.0 - std::exp (-1.0 / (rate * 0.005));
     reset();
 }
 
@@ -240,9 +240,8 @@ void La2a::reset()
     for (int c = 0; c < 2; ++c)
     {
         prGain[c] = prTarget[c];
-        gainDb[c] = 20.0 * std::log10 (std::max (gainTarget[c], 1.0e-6));
-        ampGain[c] = gainTarget[c];
-        gainLeft[c] = 0;
+        gainDb[c] = gainDb1[c] = gainDbTarget[c] = 20.0 * std::log10 (std::max (gainTarget[c], 1.0e-6));
+        ampGain[c] = std::max (gainTarget[c], 1.0e-6);
         const float st = gainToDb ((float) (nominalOut[c] * ampGain[c]));
         ch[c].trajDelay.fill (st);
         const float g = (float) std::max (ampGain[c], 1.0e-6);
@@ -287,12 +286,8 @@ void La2a::setParams (const StereoParams& sp, const SharedParams& s)
         limitTarget[c] = lim ? 1.0 : 0.0;
         prTarget[c] = taper (q[la2a::PeakReduction] * 0.01, tune.prTaper) * std::pow (10.0, tune.scGainDb / 20.0);
         const double g = taper (q[la2a::Gain] * 0.01, tune.gainTaper) * tubes[voice].smallSignalGain();
-        if (g != gainTarget[c])
-        {
-            gainTarget[c] = g;
-            gainLeft[c] = gainSteps;
-            gainDbStep[c] = (20.0 * std::log10 (std::max (g, 1.0e-6)) - gainDb[c]) / gainSteps;
-        }
+        gainTarget[c] = g;
+        gainDbTarget[c] = 20.0 * std::log10 (std::max (g, 1.0e-6));
     }
     if (limitChanged) updateNominal();
     hfTarget = std::clamp (p[la2a::HfEmphasis] * 0.01, 0.0, 1.0);
@@ -395,10 +390,10 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
         for (int c = 0; c < numCh; ++c)
         {
             prGain[c] += (prTarget[c] - prGain[c]) * smoothK;
-            if (gainLeft[c] > 0)
+            if (std::abs (gainDbTarget[c] - gainDb[c]) > 1.0e-5 || std::abs (gainDbTarget[c] - gainDb1[c]) > 1.0e-5)
             {
-                gainDb[c] += gainDbStep[c];
-                if (--gainLeft[c] == 0) gainDb[c] = 20.0 * std::log10 (std::max (gainTarget[c], 1.0e-6));
+                gainDb1[c] += glideK * (gainDbTarget[c] - gainDb1[c]);
+                gainDb[c] += glideK * (gainDb1[c] - gainDb[c]);
                 ampGain[c] = std::pow (10.0, gainDb[c] / 20.0);
             }
         }

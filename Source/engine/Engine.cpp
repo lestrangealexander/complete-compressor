@@ -1,6 +1,7 @@
 // Complete Compressor engine
 #include "Engine.h"
 #include "../models/La2a.h"
+#include "../models/La3a.h"
 #include "../models/M1176.h"
 
 namespace cc
@@ -12,6 +13,7 @@ Engine::Engine()
         for (int m = 0; m < kNumModels; ++m) params.slotParams[s][m] = {};
         params.slotParams[s][(int) ModelId::LA2A] = StereoParams::both (la2a::defaults());
         params.slotParams[s][(int) ModelId::M1176] = StereoParams::both (m1176::defaults());
+        params.slotParams[s][(int) ModelId::LA3A] = StereoParams::both (la3a::defaults());
     }
 }
 
@@ -34,7 +36,7 @@ void Engine::prepare (double sampleRate, int maxBlk, int numChannels)
         keyBuf[c].assign ((size_t) maxBlock, 0.0f);
         agBuf[c].assign ((size_t) maxBlock, 0.0f);
     }
-    for (auto& g : staticGain) g.assign ((size_t) maxBlock, 1.0f);
+    for (auto& g : staticDb) g.assign ((size_t) maxBlock, 0.0f);
     for (auto& d : compDelayA) d.setLength (Slot::kLatency);
     for (auto* r : { &mixRamp, &outRamp, &deltaRamp, &bypassRamp, &agRamp })
         r->prepare (rate, 0.02);
@@ -58,7 +60,7 @@ void Engine::reset()
     for (int c = 0; c < 2; ++c)
     {
         compDelayA[c].fill (-slots[0].staticGainDb (c));
-        lastStaticDb[c] = 1.0e9f;
+        lastStaticDb[c] = lastTotalDb[c] = 1.0e9f;
         msInCh[c] = msOutCh[c] = 0.0;
 
     }
@@ -97,6 +99,9 @@ uint64_t Engine::dynamicsKey (const EngineParams& p) const noexcept
         if (m == ModelId::M1176)
             for (const auto& v : p.slotParams[s][(int) m].ch)   // every control shapes its compression or colour
                 for (int k = 0; k < m1176::NumParams; ++k) mix (v[(size_t) k]);
+        if (m == ModelId::LA3A)
+            for (const auto& v : p.slotParams[s][(int) m].ch)   // GAIN too: it drives the amplifier toward its rail
+                for (int k = 0; k < la3a::NumParams; ++k) mix (v[(size_t) k]);
     }
     mix (p.scHpfHz); mix (p.extKey ? 1.0 : 0.0); mix ((double) (int) p.stereo); mix (p.calibrationDbfs);
     return h;
@@ -191,7 +196,7 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
         gate = Gate::Open;
 
     const float toVolts = kZeroVuVolts / dbToGain (calActive), fromVolts = 1.0f / toVolts;
-    if (fromVolts != lastFromVolts) { lastFromVolts = fromVolts; lastStaticDb[0] = lastStaticDb[1] = 1.0e9f; }
+    if (fromVolts != lastFromVolts) { lastFromVolts = fromVolts; lastStaticDb[0] = lastStaticDb[1] = lastTotalDb[0] = lastTotalDb[1] = 1.0e9f; }
     const bool ms = msActive && numCh == 2;
 
     double inAcc = 0.0, inCh[2] = {};
@@ -257,7 +262,7 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
     // the slots' compensation, per sample and exactly aligned with their audio (slot A's through slot B's
     // latency): their models' static gain as it applied to each sample, and any model change's hand-over.
     // Never more than +40 dB: a level control turned right down would otherwise bring the unit's residues
-    // (and anything else) up by 100 dB and more.
+    // (and anything else) up by 100 dB and more. Near the ceiling auto gain learns nothing.
     bool capped = false;
     for (int c = 0; c < numCh; ++c)
     {
@@ -266,10 +271,9 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
         for (int i = 0; i < n; ++i)
         {
             const float full = compDelayA[c].process (ca[i]) + cb[i];
-            capped |= full > kMaxMakeupDb;
-            const float db = std::min (kMaxMakeupDb, full);
-            if (db != lastStaticDb[c]) { lastStaticDb[c] = db; lastStaticGain[c] = dbToGain (db) * fromVolts; }
-            staticGain[c][(size_t) i] = lastStaticGain[c];
+            capped |= full > kMaxMakeupDb - 6.0f;
+            staticDb[c][(size_t) i] = full;
+            if (full != lastStaticDb[c]) { lastStaticDb[c] = full; lastStaticGain[c] = dbToGain (softCeiling (full)) * fromVolts; }
             agBuf[c][(size_t) i] = w[c][i] * lastStaticGain[c];
         }
     }
@@ -279,7 +283,6 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
     const float* ap[2] = { agBuf[0].data(), agBuf[numCh > 1 ? 1 : 0].data() };
     ag.analyse (dp, ap, numCh, n, ! capped);
 
-    const float maxMakeup = dbToGain (kMaxMakeupDb) * fromVolts;
     const bool agOn = params.autoGain;
     const float handed = std::max (0.0f, slots[0].handedOverDb() + slots[1].handedOverDb());
     float processedBuf[2] = {};
@@ -287,7 +290,6 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
     for (int i = 0; i < n; ++i)
     {
         const float res = ag.nextApplied();
-        if (res != lastOutDb) { lastOutDb = res; lastOutGain = dbToGain (res); }
         const float a = agRamp.next(), gt = gateRamp.next();
         const float outG = outRamp.next(), mix = mixRamp.next() * gt, dl = deltaRamp.next(), byp = bypassRamp.next();
         // the guard (see kGuardMarginDb): peak followers on the dry and the processed signal, both channels
@@ -295,7 +297,10 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
         double peakDry = 0.0, peakOut = 0.0;
         for (int c = 0; c < numCh; ++c)
         {
-            const float comp = std::min (staticGain[c][(size_t) i] * lastOutGain, maxMakeup);   // all of AG: +40 dB at most
+            // all of AG, static and residual: +40 dB at most, reached smoothly
+            const float tdb = staticDb[c][(size_t) i] + res;
+            if (tdb != lastTotalDb[c]) { lastTotalDb[c] = tdb; lastTotalGain[c] = dbToGain (softCeiling (tdb)) * fromVolts; }
+            const float comp = lastTotalGain[c];
             const float g = fromVolts + a * (comp - fromVolts);   // AG fades in and out
             processedBuf[c] = w[c][i] * g * outG;
             peakDry = std::max (peakDry, (double) std::abs (dry[c][(size_t) i]));

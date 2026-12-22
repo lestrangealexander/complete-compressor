@@ -109,11 +109,29 @@ int main (int argc, char** argv)
 
     auto* modelBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == cc::kNumModels + 1; });
     check (modelBox != nullptr && modelBox->getSelected() == 1, "MODEL shows LA2A chosen in slot A");
-    check (modelBox != nullptr && modelBox->isCellEnabled (0) && modelBox->isCellEnabled (1) && ! modelBox->isCellEnabled (2)
-               && ! modelBox->isCellEnabled (5) && ! modelBox->isCellVisible (cc::kNumModels),
-           "1176 and LA2A available, LA3A and 33609 greyed out (not built yet); OFF hidden in slot A");
-    if (modelBox != nullptr) { modelBox->pick (2); pump (30); }
+    check (modelBox != nullptr && modelBox->isCellEnabled (0) && modelBox->isCellEnabled (1) && modelBox->isCellEnabled (2)
+               && ! modelBox->isCellEnabled (3) && ! modelBox->isCellEnabled (5) && ! modelBox->isCellVisible (cc::kNumModels),
+           "1176, LA2A and LA3A available, 670 and 33609 greyed out (not built yet); OFF hidden in slot A");
+    if (modelBox != nullptr) { modelBox->pick (3); pump (30); }
     check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "a click on a greyed-out model is ignored");
+
+    // the LA3A: the opto front panel on its own parameters, its rear GAIN switch in ADV
+    set (ParamIDs::slotParam (0, "la3a", "pr"), 70.0f);
+    if (modelBox != nullptr) { modelBox->pick (2); pump (60); }
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 2, "LA3A chosen in slot A");
+    pump (120);
+    check (proc.getEngine().gainReductionDb (0) > 1.0f, "the LA3A compresses the test programme (GR "
+                                                         + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
+    shoot ("cc_la3a.png");
+    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+    if (auto* r50 = pill ("50 dB")) { click (*r50); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::slotParam (0, "la3a", "range"))) == 1, "50 dB sets the LA3A's rear GAIN switch");
+    check (juce::roundToInt (get (ParamIDs::slotParam (0, "la2a", "voice"))) == 0, "... and leaves the LA2A's voice alone");
+    shoot ("cc_la3a_adv.png");
+    if (auto* r30 = pill ("30 dB")) { click (*r30); pump (30); }
+    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+    if (modelBox != nullptr) { modelBox->pick (1); pump (60); }
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "back to the LA2A");
 
     // the LA2A's MODE box
     auto* modeBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 2 && s.getHeight() > 100; });

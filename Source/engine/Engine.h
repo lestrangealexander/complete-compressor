@@ -75,7 +75,7 @@ private:
     Slot slots[2];
     AutoGain ag;
     Delay dryDelay[2];
-    std::vector<float> dry[2], wet[2], keyBuf[2], agBuf[2], staticGain[2];
+    std::vector<float> dry[2], wet[2], keyBuf[2], agBuf[2], staticDb[2];
     Ramp mixRamp, outRamp, deltaRamp, bypassRamp, agRamp;
     // auto gain's compensation for each slot, per sample and aligned with the slot's audio by the slot itself;
     // slot A's then passes slot B's latency
@@ -102,6 +102,15 @@ private:
     static constexpr float kGuardMarginDb = 12.0f;
     double guardEnvDry = 0.0, guardEnvOut = 0.0, guardGain = 1.0, guardRel = 0.0, guardRec = 0.0;
     float lastFromVolts = 0.0f, lastStaticDb[2] = { 1.0e9f, 1.0e9f }, lastStaticGain[2] = { 1.0f, 1.0f }, lastOutDb = 1.0e9f, lastOutGain = 1.0f;
+    float lastTotalDb[2] = { 1.0e9f, 1.0e9f }, lastTotalGain[2] = { 1.0f, 1.0f };
+    /** The make-up's ceiling, reached smoothly (a 2 dB knee): a level control turned down into it bends the
+        make-up over instead of breaking it, so the fade doesn't click. Exact to 0.01 dB 10 dB below. */
+    static float softCeiling (float db) noexcept
+    {
+        constexpr float k = 2.0f;
+        const float z = (kMaxMakeupDb - db) / k;
+        return z > 30.0f ? db : kMaxMakeupDb - k * std::log1p (std::exp (z));
+    }
 
     double meterK = 0.0, msIn = 0.0, msOut = 0.0, msInCh[2] {}, msOutCh[2] {};
     std::atomic<float> meterIn { 0.0f }, meterOut { 0.0f }, meterInCh[2] { 0.0f, 0.0f }, meterOutCh[2] { 0.0f, 0.0f },

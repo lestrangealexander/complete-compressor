@@ -1,6 +1,7 @@
 // Complete Compressor engine — one slot of the chain
 #include "Slot.h"
 #include "../models/La2a.h"
+#include "../models/La3a.h"
 #include "../models/M1176.h"
 #include "OsFilters.h"
 
@@ -10,9 +11,11 @@ Slot::Slot()
 {
     models[(int) ModelId::LA2A] = std::make_unique<La2a>();
     models[(int) ModelId::M1176] = std::make_unique<M1176>();
+    models[(int) ModelId::LA3A] = std::make_unique<La3a>();
     for (int m = 0; m < kNumModels; ++m) params[m] = {};
     params[(int) ModelId::LA2A] = StereoParams::both (la2a::defaults());
     params[(int) ModelId::M1176] = StereoParams::both (m1176::defaults());
+    params[(int) ModelId::LA3A] = StereoParams::both (la3a::defaults());
 }
 
 Slot::~Slot() = default;

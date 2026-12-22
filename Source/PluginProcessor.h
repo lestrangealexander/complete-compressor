@@ -34,6 +34,9 @@ inline constexpr const char* la2aUnitControls[] = { "voice", "hf" };
 inline constexpr const char* m1176Controls[] = { "in", "out", "att", "rel", "ratio" };
 /** The 1176's internal trims (one per unit): R86 distortion trim and the Q-bias (as its loss at rest). */
 inline constexpr const char* m1176UnitControls[] = { "trim", "qbias" };
+/** The LA3A's per-channel controls (as the LA2A's), and its rear GAIN switch (30 / 50 dB) and HF contour. */
+inline constexpr const char* la3aChannelControls[] = { "pr", "gain", "mode" };
+inline constexpr const char* la3aUnitControls[] = { "range", "hf" };
 } // namespace ParamIDs
 
 class CompleteCompressorProcessor final : public juce::AudioProcessor
@@ -111,6 +114,8 @@ private:
         std::atomic<float>* la2aUnit[2][2] {};  // [slot][VOICE, HF]
         std::atomic<float>* m1176[2][2][5] {};  // [slot][channel][INPUT, OUTPUT, ATTACK, RELEASE, RATIO]
         std::atomic<float>* m1176Unit[2][2] {}; // [slot][R86 TRIM, Q-BIAS]
+        std::atomic<float>* la3a[2][2][3] {};   // [slot][channel][PR, GAIN, MODE]
+        std::atomic<float>* la3aUnit[2][2] {};  // [slot][RANGE, HF CONTOUR]
     } raw;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CompleteCompressorProcessor)
