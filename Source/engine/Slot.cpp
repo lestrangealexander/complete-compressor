@@ -2,6 +2,7 @@
 #include "Slot.h"
 #include "../models/La2a.h"
 #include "../models/M1176.h"
+#include "OsFilters.h"
 
 namespace cc
 {
@@ -49,7 +50,12 @@ void Slot::prepare (double sessionRate, int maxBlk)
         dryBuf[c].assign ((size_t) maxBlock, 0.0f);
         outA[c].assign ((size_t) maxBlock, 0.0f);
         outB[c].assign ((size_t) maxBlock, 0.0f);
-        eDb[c].assign ((size_t) maxBlock, 0.0f);
+        comp[c].assign ((size_t) maxBlock, 0.0f);
+        for (int s = 0; s < 2; ++s)
+        {
+            trajDelay[s][c].setLength (kLatency);   // the longest it will be
+            trajBase[s][c].assign ((size_t) maxBlock, 0.0f);
+        }
     }
     setFactor[0] = setFactor[1] = factorIndex;
     // every model is prepared up front for every quality, then at the rate it runs at now, so a later
@@ -87,9 +93,22 @@ void Slot::reset()
         mp->setParams (params[(int) model], shared);
         mp->reset();
     }
+    for (int c = 0; c < 2; ++c)
+    {
+        trajDelay[cur][c].setLength (trajectoryDelay (factorIndex));
+        trajDelay[cur][c].fill (staticOf (model, c));
+    }
     phase = Phase::Run;
     aRunning = model != ModelId::Off;
-    eActive = handoverReady = false;
+    lossOffset = 0.0f;
+}
+
+int Slot::trajectoryDelay (int ri) noexcept
+{
+    // a model's output reaches the slot's output after the down-sampling half of the oversampler: the
+    // whole latency less the up-sampling half (the two halves are the same filters)
+    const double up = ri <= 0 ? 0.0 : 0.5 * (osf::kChainDelay[ri] - (double) osf::kPadAtRate[ri] / (double) (1 << ri));
+    return (int) std::lround (Oversampler::kLatency - up);
 }
 
 void Slot::setParams (const StereoParams* perModel, const SharedParams& s) noexcept
@@ -108,17 +127,8 @@ float Slot::gainReductionDb (int ch) const noexcept
 
 float Slot::staticGainDb (int ch) const noexcept
 {
-    if (phase != Phase::Run || handoverReady) return stA[ch & 1];
+    if (phase != Phase::Run) return stA[ch & 1];
     return staticOf (model, ch);
-}
-
-bool Slot::takeHandover (float* staticNowDb, float& lossShiftDb) noexcept
-{
-    if (! handoverReady) return false;
-    handoverReady = false;
-    for (int c = 0; c < 2; ++c) staticNowDb[c] = staticOf (model, c);
-    lossShiftDb = lossShift;
-    return true;
 }
 
 void Slot::runModel (ModelId m, int set, float* const* io, const float* const* key, int numCh, int n,
@@ -127,7 +137,11 @@ void Slot::runModel (ModelId m, int set, float* const* io, const float* const* k
     auto* mp = modelFor (m);
     if (mp == nullptr)
     {
-        for (int c = 0; c < numCh; ++c) std::copy (dryBuf[c].begin(), dryBuf[c].begin() + n, out[c].begin());
+        for (int c = 0; c < numCh; ++c)
+        {
+            std::copy (dryBuf[c].begin(), dryBuf[c].begin() + n, out[c].begin());
+            std::fill (trajBase[set][c].begin(), trajBase[set][c].begin() + n, 0.0f);
+        }
         return;
     }
     mp->setParams (params[(int) m], shared);
@@ -141,8 +155,14 @@ void Slot::runModel (ModelId m, int set, float* const* io, const float* const* k
         if (useKey) osKey[set][c].upsample (key[c], n, keyBuf[set][c].data());
     }
     mp->process (ptr, useKey ? kptr : nullptr, numCh, n << ri);
+    const int last = (1 << ri) - 1;
     for (int c = 0; c < numCh; ++c)
+    {
         os[set][c].downsample (ptr[c], n, out[c].data());
+        // the static gain each output sample had, decimated and delayed as the audio is
+        const float* tr = mp->staticTrajectory (c);
+        for (int i = 0; i < n; ++i) trajBase[set][c][(size_t) i] = trajDelay[set][c].process (tr[(i << ri) + last]);
+    }
 }
 
 void Slot::beginChange (ModelId next, int nextFactor) noexcept
@@ -187,6 +207,8 @@ void Slot::startIncoming() noexcept
     {
         os[set][c].prepare (inFactor, maxBlock);   // no allocation: sized for the largest factor
         osKey[set][c].prepare (inFactor, maxBlock);
+        trajDelay[set][c].setLength (trajectoryDelay (inFactor));
+        trajDelay[set][c].fill (staticOf (incoming, c));
     }
     setFactor[set] = inFactor;
 }
@@ -196,7 +218,7 @@ void Slot::process (float* const* io, const float* const* key, int numCh, int n)
     numCh = std::clamp (numCh, 1, 2);
     const ModelId want = modelAvailable (wantModel) ? wantModel : ModelId::Off;
     const int wantF = want == ModelId::Off ? 0 : factorIndexFor (want, wantQuality, rate);
-    if (phase == Phase::Run && ! handoverReady
+    if (phase == Phase::Run
         && (want != model || (model != ModelId::Off && (wantF != factorIndex || wantQuality != quality))))
         beginChange (want, wantF);
 
@@ -215,6 +237,7 @@ void Slot::process (float* const* io, const float* const* key, int numCh, int n)
     {
         for (int c = 0; c < numCh; ++c)
         {
+            for (int i = 0; i < n; ++i) comp[c][(size_t) i] = lossOffset - (aRunning ? trajBase[cur][c][(size_t) i] : 0.0f);
             double pi = 0.0, po = 0.0;
             for (int i = 0; i < n; ++i)
             {
@@ -227,11 +250,9 @@ void Slot::process (float* const* io, const float* const* key, int numCh, int n)
             inPow[c] += a * (pi / n - inPow[c]);
             outPow[c] += a * (po / n - outPow[c]);
         }
-        eActive = false;
         return;
     }
 
-    eActive = phase == Phase::Handover;
     bool finished = false, toOverlap = false, crossDone = false;
     for (int i = 0; i < n; ++i)
     {
@@ -244,6 +265,7 @@ void Slot::process (float* const* io, const float* const* key, int numCh, int n)
                     const float a = outA[c][(size_t) i], h = dryBuf[c][(size_t) i] * holdGain[c];
                     io[c][i] = a + x * (h - a);
                 }
+                for (int c = 0; c < numCh; ++c) comp[c][(size_t) i] = lossOffset - stA[c];
                 if (x >= 1.0f) toOverlap = true;   // the rest of this block is the held dry signal
                 break;
 
@@ -252,6 +274,7 @@ void Slot::process (float* const* io, const float* const* key, int numCh, int n)
                 {
                     const float a = outA[c][(size_t) i], b = outB[c][(size_t) i];
                     io[c][i] = a;
+                    comp[c][(size_t) i] = lossOffset - stA[c];
                     if (count >= warmLen - measureLen) { pA[c] += (double) a * a; pB[c] += (double) b * b; }
                 }
                 if (++count >= warmLen)
@@ -279,8 +302,9 @@ void Slot::process (float* const* io, const float* const* key, int numCh, int n)
                 {
                     const float a = outA[c][(size_t) i], b = outB[c][(size_t) i] * dbToGain (hDb[c]);
                     io[c][i] = a + x * (b - a);
+                    comp[c][(size_t) i] = lossOffset - stA[c];
                 }
-                if (x >= 1.0f) { phase = Phase::Handover; x = 0.0f; crossDone = true; eActive = true; }
+                if (x >= 1.0f) { phase = Phase::Handover; x = 0.0f; crossDone = true; }
                 break;
 
             case Phase::Handover:
@@ -288,22 +312,26 @@ void Slot::process (float* const* io, const float* const* key, int numCh, int n)
                 for (int c = 0; c < numCh; ++c)
                 {
                     io[c][i] = outB[c][(size_t) i] * dbToGain (hDb[c] * (1.0f - x));
-                    eDb[c][(size_t) i] = eEnd[c] * x;
+                    comp[c][(size_t) i] = lossOffset - stA[c] + eEnd[c] * x;
                 }
-                if (x >= 1.0f) { phase = Phase::Run; finished = true; }
+                if (x >= 1.0f)
+                {
+                    // from here the new unit's own static gain, and what was handed over kept as an offset
+                    phase = Phase::Run;
+                    finished = true;
+                    lossOffset = std::clamp (lossOffset + lossShift, -24.0f, 24.0f);
+                }
                 break;
 
             case Phase::Run:
-                // finished earlier in this block: the new unit as it is, the engine holding the match
+                // finished earlier in this block: the new unit as it is
                 for (int c = 0; c < numCh; ++c)
                 {
                     io[c][i] = outB[c][(size_t) i];
-                    eDb[c][(size_t) i] = eEnd[c];
+                    comp[c][(size_t) i] = lossOffset - (incoming != ModelId::Off ? trajBase[1 - cur][c][(size_t) i] : 0.0f);
                 }
                 break;
         }
-        if (! eActive)
-            for (int c = 0; c < numCh; ++c) eDb[c][(size_t) i] = 0.0f;
     }
 
     if (toOverlap)
@@ -322,7 +350,6 @@ void Slot::process (float* const* io, const float* const* key, int numCh, int n)
         aRunning = model != ModelId::Off;
         holdGain[0] = holdGain[1] = 1.0f;
         for (int c = 0; c < 2; ++c) { inPow[c] = 0.0; outPow[c] = 0.0; }
-        handoverReady = true;
     }
 }
 

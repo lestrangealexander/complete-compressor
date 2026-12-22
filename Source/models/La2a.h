@@ -50,7 +50,7 @@ struct La2aTuning
     // units of the reference flux). Output: the top end of the reissue as measured in the SignalTrain
     // recordings (+0.3 dB at 10 kHz, +0.6 dB at 15 kHz, +0.7 dB at 18 kHz: a damped resonance), magnitude only.
     double inHpHz = 0.1, inSat = 0.004, inHystV = 4.0e-4, inHystW = 0.02;
-    double outHpHz = 0.2, outSat = 0.004, outHystV = 1.0e-3, outHystW = 0.02, outLpHz = 30600.0, outLpQ = 0.91;
+    double outHpHz = 0.2 /* unused: kept for the tuning layout */, outSat = 0.004, outHystV = 1.0e-3, outHystW = 0.02, outLpHz = 30600.0, outLpQ = 0.91;
     // attenuator (ohms)
     double rSeries = 68000.0, rLimit = 2700.0, rParallel = 95652.0 /* 100k || 2.2M */, rDark = 4.0e6;
     // audio amplifier: maximum gain (GAIN fully up), second-harmonic factor, clip level (volts peak)
@@ -93,6 +93,7 @@ public:
     void process (float* const* io, const float* const* key, int numCh, int n) noexcept override;
     float gainReductionDb (int c) const noexcept override { return grDb[c & 1]; }
     float staticGainDb (int ch) const noexcept override;
+    const float* staticTrajectory (int c) const noexcept override { return ch[c & 1].traj.data(); }
 
     /** The constants for a voice (0 vintage, 1 reissue). */
     static La2aTuning tuningFor (int voice);
@@ -114,7 +115,9 @@ private:
     };
     struct Chan
     {
-        OnePole inHp, outHp, hpSc1, hpSc2, hf;
+        OnePole inHp, hf;
+        ScHighPass scHp;   // the sidechain high-pass
+        OnePole resHp;   // the amplifier's distortion residual: no DC or sub-audio drift reaches the output
         BlockFirFilter outLp;
         // the amplifier's clipping runs 4x or 8x faster again (two or three half-band stages), so a GAIN
         // driven into clipping stays clean; pad makes the stages' delay a whole number of samples. These
@@ -123,8 +126,16 @@ private:
         BlockDown dn[3];
         Delay pad, padOut;
         std::vector<float> w, stage[3];   // the amplifier's input, then each stage's faster signal
+        std::vector<float> traj;          // static gain (dB) per output sample of the last block
+        Delay trajDelay;                  // the static gain at the GAIN pot, delayed as the audio is
+        Delay gainAtOut;                  // GAIN (linear), delayed to the output transformer
+        std::vector<float> gOut;          // ... per sample of the block
+        Delay gainAtAmp;                  // GAIN (linear), delayed to where the amplifier's curve runs
+        std::vector<float> gAmp;          // ... per sample of the block
+        double gAmpPrev = 1.0, gOutPrev = 1.0, gInPrev = 1.0;   // GAIN as each of those last saw it
         double inFlux = 0.0, outFlux = 0.0, light = 0.0;
         double inHyst = 0.0, outHyst = 0.0;   // the cores' hysteresis (fraction of the coercive force)
+        double inHystLp = 0.0, outHystLp = 0.0;   // the hysteresis terms' slow part (a core's remanence passes no DC)
         double shift = 0.0;                   // bias shift at the second stage's grid (V)
         double sagI1 = 0.0, sagI = 0.0;       // supply current above idle, through the supply's two filter sections (A)
         TubeAmp::State tube;                  // the amplifier's curve (ADAA) and operating point
@@ -166,12 +177,13 @@ private:
     // 20 ms so the switch doesn't click
     double limitAmt[2] = {}, limitTarget[2] = {};
     bool limit[2] = { false, false }, linked = true, extKey = false;
-    float scHpfHz = 0.0f, scHpfBuilt = -1.0f;
+    float scHpfHz = 0.0f;
     double hfBuilt = -1.0;
 
     Chan ch[2];
     Cell cell[2];
     double gOut[2] = { 1.0, 1.0 }, gTap[2] = { 1.0, 1.0 }, dOut[2] = {}, dTap[2] = {};
+    double nomNow[2] = { 1.0, 1.0 }, dNom[2] = {};   // the dark divider's gain as the LIMIT switch moves (static gain)
     int ctrlCount = 0;
     double aEl = 0.0, aAtt = 0.0, aFast = 0.0, aCharge = 0.0, slowPerStep = 0.0;
     double nominalOut[2] = { 1.0, 1.0 }, nominalTap = 1.0;

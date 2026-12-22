@@ -60,6 +60,8 @@ public:
     float autoGainResidual() const noexcept { return agResidual.load(); }
     void restoreAutoGain (float residualDb, bool locked) noexcept;
     void relearnAutoGain() noexcept { relearnRequest.store (true); }
+    /** For tests: auto gain's state (residual, interim). */
+    const AutoGain& autoGainState() const noexcept { return ag; }
 
     int activeFactor (int slot) const noexcept { return 1 << slots[slot & 1].activeFactorIndex(); }
 
@@ -75,18 +77,9 @@ private:
     Delay dryDelay[2];
     std::vector<float> dry[2], wet[2], keyBuf[2], agBuf[2], staticGain[2];
     Ramp mixRamp, outRamp, deltaRamp, bypassRamp, agRamp;
-    // auto gain's compensation for each slot's gain structure, delayed to meet the audio it belongs to (a
-    // change in slot A reaches the output two slots' latency later, one in slot B)
-    Ramp staticRamp[2][2];          // [slot][channel], dB
-    Delay staticDelay[2][2];
-    // a model change: what the slot asks to be added to that compensation while it hands over (slot A's
-    // delayed through slot B), held after the hand-over until it is folded into the static compensation and
-    // auto gain's residual (slot A: once it has passed slot B)
-    Delay handDelay[2][2];
-    std::vector<float> handBuf[2];
-    float handHold[2][2] {}, foldStatic[2][2] {}, foldLoss[2] {};
-    bool foldPending[2] { false, false };
-    int foldWait[2] { 0, 0 };
+    // auto gain's compensation for each slot, per sample and aligned with the slot's audio by the slot itself;
+    // slot A's then passes slot B's latency
+    Delay compDelayA[2];
     // stereo domain (L/R or M/S) and calibration changes: fade the processing out, switch, let the slots
     // empty, fade back in
     enum class Gate { Open, Closing, Settling, Opening };
@@ -101,6 +94,13 @@ private:
     std::atomic<bool> relearnRequest { false }, restoreRequest { false };
     std::atomic<float> restoreResidual { 0.0f };
     std::atomic<bool> restoreLocked { false };
+    static constexpr float kMaxMakeupDb = 40.0f;   // auto gain's ceiling (static and residual together)
+    static constexpr float kSafetyPeak = 31.6f;    // +30 dBFS: never reached by any setting; a guard against runaways
+    // auto gain's guard: with AG on, the output is never let more than this much louder than the dry signal
+    // brought up by what AG means to add (its residual). Far above anything a compressor does, so it never acts
+    // in use; it is there so that no fault, now or in a model still to come, can ever be made loud by AG.
+    static constexpr float kGuardMarginDb = 12.0f;
+    double guardEnvDry = 0.0, guardEnvOut = 0.0, guardGain = 1.0, guardRel = 0.0, guardRec = 0.0;
     float lastFromVolts = 0.0f, lastStaticDb[2] = { 1.0e9f, 1.0e9f }, lastStaticGain[2] = { 1.0f, 1.0f }, lastOutDb = 1.0e9f, lastOutGain = 1.0f;
 
     double meterK = 0.0, msIn = 0.0, msOut = 0.0, msInCh[2] {}, msOutCh[2] {};

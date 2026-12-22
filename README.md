@@ -110,16 +110,16 @@ Presets are stored in `~/Library/Audio/Presets/Sound Aquarium/Complete Compresso
 | Control | What it does |
 |---|---|
 | SLOT A / SLOT B | the two slots: A runs first, then B. Each keeps its own settings; B can be OFF |
-| MODEL | the unit in the slot shown. Changing it crossfades, so it never clicks |
+| 1176 · LA2A · LA3A · 670 · TG · 33609 | the unit in the slot shown (units still being built are greyed; slot B also has OFF). Changing it crossfades with the level matched, so it neither clicks nor jumps |
 | PEAK REDUCTION, GAIN, MODE | the LA2A's own controls, as on the hardware |
 | INPUT, OUTPUT, ATTACK, RELEASE, RATIO | the 1176's own controls: dials marked in dB of attenuation (∞ to 0), ATTACK and RELEASE 1 (slowest) to 7 (fastest) with their nominal times, ATTACK OFF at the end of its travel, the ratio buttons and ALL (every button in) |
 | GR / IN / OUT | what the meter shows: gain reduction, input or output VU |
 | ADV | calibration (0 VU = −18 dBFS by default), render quality, auto gain's held value with RELEARN, the LA2A's voice (vintage or reissue) and HF emphasis (the rear R37 trim), and the 1176's internal R86 distortion trim and Q-bias. The arrow resets this panel |
-| SC HPF | high-pass filter on the detector, 20 to 500 Hz, or OFF |
+| SC HPF | 12 dB/oct high-pass on what the detector hears, 20 to 500 Hz, or OFF. Both units detect after their own gain cell, so the filter works on the signal ahead of the cell: it can't turn the cell's gain changes on a low note into edges the detector would answer with more reduction. Moving or switching it glides |
 | STEREO | LINK: one detector for both channels. DUAL: independent channels. M/S: mid and side. When not linked, the panel header picks which channel's controls are shown, and the meter's second needle shows the other channel |
 | EXT KEY | the detector listens to the host's sidechain input (faint when the host sends none) |
 | MIX | parallel compression; 0 % is a bit-exact copy of the input |
-| AG | auto gain: learns over a few seconds of playback how much level the processing takes away, then holds it. It keeps its value with the session and with presets. With AG on, the LA2A's GAIN and the 1176's OUTPUT no longer change the level (their arcs turn yellow): they set how hard the amplifier is driven |
+| AG | auto gain: learns over a few seconds of playback how much level the processing takes away, then holds it. It keeps its value with the session and with presets. With AG on, the LA2A's GAIN and the 1176's OUTPUT no longer change the level (their arcs turn yellow): they set how hard the amplifier is driven. After any change it holds the level at once by following the measured loss, until its new value is learned. It never makes up more than 40 dB in all (a level control turned right down falls silent, as on the hardware) and a guard keeps the output within 12 dB of the dry signal plus its make-up |
 | OUTPUT | trim after everything, −12 to +12 dB |
 | DELTA | plays only what the processing changes |
 | BYPASS | latency-matched, click-free bypass |
@@ -140,7 +140,9 @@ CMake fetches JUCE 9.0.6 (or use `-DCC_JUCE_PATH=...`). `-DCC_BUILD_TOOLS=ON` ad
 renders the editor to PNG and drives its controls. The engine has no JUCE dependency:
 `Tests/cc_render.cpp` renders WAV files through it (`--cpu` measures it, `--rtcheck` confirms nothing is
 allocated on the audio thread while every setting is switched) and `Tests/engine_checks.py all` checks
-latency, the bit-exact MIX 0 % and bypass, aliasing, distortion, clicks and auto gain. `Tools/fit/fit_la2a.py` fits the LA2A to the
+latency, the bit-exact MIX 0 % and bypass, aliasing, distortion, clicks and auto gain. `Tests/knob_sweep.cpp` sweeps and
+jumps any control across its whole range on programme material, AG on and off, and reports the loudest output
+against the dry signal. `Tools/fit/fit_la2a.py` fits the LA2A to the
 SignalTrain recordings. `Tools/1176/` holds the 1176's circuit simulation (ngspice) and the scripts that
 compare the model with it (`NOTES.md` explains each stage); `engine_checks.py all76` runs the 1176's checks.
 

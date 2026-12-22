@@ -35,21 +35,13 @@ void Engine::prepare (double sampleRate, int maxBlk, int numChannels)
         agBuf[c].assign ((size_t) maxBlock, 0.0f);
     }
     for (auto& g : staticGain) g.assign ((size_t) maxBlock, 1.0f);
-    for (auto& h : handBuf) h.assign ((size_t) maxBlock, 0.0f);
-    for (int c = 0; c < 2; ++c) { handDelay[0][c].setLength (Slot::kLatency); handDelay[1][c].setLength (0); }
-    for (auto* r : { &mixRamp, &outRamp, &deltaRamp, &bypassRamp, &agRamp, &staticRamp[0][0], &staticRamp[0][1], &staticRamp[1][0],
-                     &staticRamp[1][1] })
+    for (auto& d : compDelayA) d.setLength (Slot::kLatency);
+    for (auto* r : { &mixRamp, &outRamp, &deltaRamp, &bypassRamp, &agRamp })
         r->prepare (rate, 0.02);
     gateRamp.prepare (rate, 0.015);
-    for (int c = 0; c < 2; ++c)
-    {
-        // a slot's model sees its input after the upsampling filters (84.5 samples at 2x, a few more at
-        // higher factors), so its control changes reach the output that much sooner than its latency.
-        // Fixed, so the line never has to be resized while a change is passing through it.
-        staticDelay[0][c].setLength (2 * Slot::kLatency - Slot::kControlLead);
-        staticDelay[1][c].setLength (Slot::kLatency - Slot::kControlLead);
-    }
     meterK = 1.0 - std::exp (-1.0 / (rate * 0.3));
+    guardRel = std::exp (-1.0 / (rate * 0.3));          // the guard's peak followers fall 8.7 dB in 0.3 s
+    guardRec = 1.0 - std::exp (-1.0 / (rate * 0.1));    // and it lets go over 0.1 s
     reset();
 }
 
@@ -65,23 +57,19 @@ void Engine::reset()
     agRamp.setImmediate (params.autoGain ? 1.0f : 0.0f);
     for (int c = 0; c < 2; ++c)
     {
-        for (int s = 0; s < 2; ++s)
-        {
-            const float st = -slots[s].staticGainDb (c);
-            staticRamp[s][c].setImmediate (st);
-            staticDelay[s][c].fill (st);
-        }
+        compDelayA[c].fill (-slots[0].staticGainDb (c));
         lastStaticDb[c] = 1.0e9f;
         msInCh[c] = msOutCh[c] = 0.0;
-        for (int s = 0; s < 2; ++s) { handDelay[s][c].reset(); handHold[s][c] = 0.0f; }
+
     }
-    foldPending[0] = foldPending[1] = false;
     gate = Gate::Open;
     gateRamp.setImmediate (1.0f);
     msActive = params.stereo == StereoMode::MidSide;
     calActive = params.calibrationDbfs;
     lastOutDb = 1.0e9f;
     msIn = msOut = 0.0;
+    guardEnvDry = guardEnvOut = 0.0;
+    guardGain = 1.0;
 }
 
 uint64_t Engine::dynamicsKey (const EngineParams& p) const noexcept
@@ -142,6 +130,7 @@ void Engine::setParams (const EngineParams& p) noexcept
     if (restoreRequest.exchange (false))
     {
         ag.setHeld (restoreResidual.load(), restoreLocked.load());
+        for (auto& sl : slots) sl.clearHandedOver();
         agResidual.store (restoreResidual.load());
         agLocked.store (restoreLocked.load());
         keyPrimed = false;
@@ -178,7 +167,7 @@ void Engine::process (float* const* io, int numCh, int n, const float* const* ke
         }
         runChunk (ptr, numCh, len, key != nullptr && keyCh > 0 ? kp : nullptr, keyCh);
     }
-    agResidual.store (ag.residualDb());
+    agResidual.store (ag.residualDb() + slots[0].handedOverDb() + slots[1].handedOverDb());   // what the session keeps
     agLocked.store (ag.isLocked());
 }
 
@@ -262,62 +251,38 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
     // from what is left, and keeps learning with AG off so it is ready when switched on
     float stDb[2] = { 0.0f, 0.0f };
     for (int c = 0; c < 2; ++c)
-        for (int s = 0; s < 2; ++s)
-        {
-            if (! foldPending[s]) staticRamp[s][c].setTarget (-slots[s].staticGainDb (c));   // held until the fold
-            stDb[c] += slots[s].staticGainDb (c);
-        }
-    // a slot handing over after a model change: its share of the compensation, per sample
-    bool anyHand = false;
-    for (int s = 0; s < 2; ++s)
-    {
-        float st[2], loss = 0.0f;
-        if (slots[s].takeHandover (st, loss))
-        {
-            foldPending[s] = true;
-            foldWait[s] = s == 0 ? Slot::kLatency + n : 0;   // the delayed share must have reached its held value
-            foldLoss[s] = loss;
-            for (int c = 0; c < 2; ++c)
-            {
-                foldStatic[s][c] = st[c];
-                const float* e = slots[s].handoverDb (c);
-                handHold[s][c] = e != nullptr ? e[n - 1] : 0.0f;
-            }
-        }
-        anyHand |= foldPending[s] || slots[s].handoverDb (0) != nullptr;
-    }
+        for (int s = 0; s < 2; ++s) stDb[c] += slots[s].staticGainDb (c);
+    // auto gain's interim value is held while a slot hands over
+    ag.setSlotChanging (slots[0].isSwitching() || slots[1].isSwitching());
+    // the slots' compensation, per sample and exactly aligned with their audio (slot A's through slot B's
+    // latency): their models' static gain as it applied to each sample, and any model change's hand-over.
+    // Never more than +40 dB: a level control turned right down would otherwise bring the unit's residues
+    // (and anything else) up by 100 dB and more.
+    bool capped = false;
     for (int c = 0; c < numCh; ++c)
     {
-        auto* hb = handBuf[c].data();
-        std::fill (hb, hb + n, 0.0f);
-        if (! anyHand) continue;
-        for (int s = 0; s < 2; ++s)
-        {
-            const float* e = slots[s].handoverDb (c);
-            for (int i = 0; i < n; ++i)
-            {
-                const float v = e != nullptr ? e[i] : (foldPending[s] ? handHold[s][c] : 0.0f);
-                hb[i] += handDelay[s][c].process (v);
-            }
-        }
-    }
-    for (int c = 0; c < numCh; ++c)
+        const float* ca = slots[0].compensationDb (c);
+        const float* cb = slots[1].compensationDb (c);
         for (int i = 0; i < n; ++i)
         {
-            const float db = staticDelay[0][c].process (staticRamp[0][c].next()) + staticDelay[1][c].process (staticRamp[1][c].next())
-                             + handBuf[c][(size_t) i];
+            const float full = compDelayA[c].process (ca[i]) + cb[i];
+            capped |= full > kMaxMakeupDb;
+            const float db = std::min (kMaxMakeupDb, full);
             if (db != lastStaticDb[c]) { lastStaticDb[c] = db; lastStaticGain[c] = dbToGain (db) * fromVolts; }
             staticGain[c][(size_t) i] = lastStaticGain[c];
             agBuf[c][(size_t) i] = w[c][i] * lastStaticGain[c];
         }
+    }
     if (numCh == 1)
-        for (int s = 0; s < 2; ++s)
-            for (int i = 0; i < n; ++i) { staticRamp[s][1].next(); staticDelay[s][1].process (staticRamp[s][1].current()); }
+        for (int i = 0; i < n; ++i) compDelayA[1].process (slots[0].compensationDb (1)[i]);
     const float* dp[2] = { dry[0].data(), dry[numCh > 1 ? 1 : 0].data() };
     const float* ap[2] = { agBuf[0].data(), agBuf[numCh > 1 ? 1 : 0].data() };
-    ag.analyse (dp, ap, numCh, n);
+    ag.analyse (dp, ap, numCh, n, ! capped);
 
+    const float maxMakeup = dbToGain (kMaxMakeupDb) * fromVolts;
     const bool agOn = params.autoGain;
+    const float handed = std::max (0.0f, slots[0].handedOverDb() + slots[1].handedOverDb());
+    float processedBuf[2] = {};
     double outAcc = 0.0, outCh[2] = {};
     for (int i = 0; i < n; ++i)
     {
@@ -325,11 +290,29 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
         if (res != lastOutDb) { lastOutDb = res; lastOutGain = dbToGain (res); }
         const float a = agRamp.next(), gt = gateRamp.next();
         const float outG = outRamp.next(), mix = mixRamp.next() * gt, dl = deltaRamp.next(), byp = bypassRamp.next();
+        // the guard (see kGuardMarginDb): peak followers on the dry and the processed signal, both channels
+        // together; it pulls the processed signal down at once when it goes too far, and lets go slowly
+        double peakDry = 0.0, peakOut = 0.0;
         for (int c = 0; c < numCh; ++c)
         {
-            const float g = fromVolts + a * (staticGain[c][(size_t) i] * lastOutGain - fromVolts);   // AG fades in and out
+            const float comp = std::min (staticGain[c][(size_t) i] * lastOutGain, maxMakeup);   // all of AG: +40 dB at most
+            const float g = fromVolts + a * (comp - fromVolts);   // AG fades in and out
+            processedBuf[c] = w[c][i] * g * outG;
+            peakDry = std::max (peakDry, (double) std::abs (dry[c][(size_t) i]));
+            peakOut = std::max (peakOut, (double) std::abs (processedBuf[c]));
+        }
+        guardEnvDry = std::max (peakDry, guardEnvDry * guardRel);
+        guardEnvOut = std::max (peakOut, guardEnvOut * guardRel);
+        {
+            const double limit = guardEnvDry * dbToGain (std::max (0.0f, res) + handed + kGuardMarginDb) * outG;
+            const double target = guardEnvOut > limit ? limit / guardEnvOut : 1.0;
+            guardGain = target < guardGain ? target : guardGain + guardRec * (target - guardGain);
+        }
+        const float guard = 1.0f + a * (float) (guardGain - 1.0);
+        for (int c = 0; c < numCh; ++c)
+        {
             const float d = dry[c][(size_t) i];
-            const float processed = w[c][i] * g * outG;
+            const float processed = processedBuf[c] * guard;
             const float mixed = d + mix * (processed - d);
             const float out = mixed - dl * d;           // DELTA: only what the processing changed
             io[c][i] = d + (1.0f - byp) * (out - d);
@@ -345,6 +328,19 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
             for (int c = 0; c < numCh; ++c) outCh[c] += (double) io[c][i] * io[c][i];
     }
 
+    // last-resort protection: a block that has gone non-finite is replaced by silence and the units reset;
+    // nothing ever leaves louder than +30 dBFS
+    if (! std::isfinite (outAcc))
+    {
+        for (int c = 0; c < numCh; ++c) std::fill (io[c], io[c] + n, 0.0f);
+        for (auto& s : slots) s.reset();
+        outAcc = 0.0;
+        std::fill (std::begin (outCh), std::end (outCh), 0.0);
+    }
+    else if (outAcc > 0.0)
+        for (int c = 0; c < numCh; ++c)
+            for (int i = 0; i < n; ++i) io[c][i] = std::clamp (io[c][i], -kSafetyPeak, kSafetyPeak);
+
     const double kb = 1.0 - std::pow (1.0 - meterK, (double) n);
     msIn += (inAcc / (double) (n * numCh) - msIn) * kb;
     msOut += (outAcc / (double) (n * numCh) - msOut) * kb;
@@ -357,22 +353,6 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
         msOutCh[c] += (outCh[src] / (double) n - msOutCh[c]) * kb;
         meterInCh[c].store ((float) msInCh[c]);
         meterOutCh[c].store ((float) msOutCh[c]);
-    }
-    // a finished hand-over, once it has reached the output: into the static compensation and the residual
-    for (int s = 0; s < 2; ++s)
-    {
-        if (! foldPending[s]) continue;
-        if (foldWait[s] > 0) { foldWait[s] -= n; continue; }
-        for (int c = 0; c < 2; ++c)
-        {
-            staticRamp[s][c].setImmediate (-foldStatic[s][c]);
-            staticDelay[s][c].fill (-foldStatic[s][c]);
-            handDelay[s][c].fill (0.0f);
-            handHold[s][c] = 0.0f;
-            lastStaticDb[c] = 1.0e9f;
-        }
-        ag.shift (foldLoss[s]);
-        foldPending[s] = false;
     }
     for (int c = 0; c < 2; ++c)
         meterGr[c].store (slots[0].gainReductionDb (c) + slots[1].gainReductionDb (c));

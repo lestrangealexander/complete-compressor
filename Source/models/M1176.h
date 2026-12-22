@@ -99,6 +99,7 @@ public:
         and the needle pins right (a negative reading here), as on the units. */
     float gainReductionDb (int c) const noexcept override { return grDb[(size_t) (c & 1)]; }
     float staticGainDb (int ch) const noexcept override;
+    const float* staticTrajectory (int c) const noexcept override { return ch[(size_t) (c & 1)].traj.data(); }
 
     /** Fitting and tests. */
     void setTuning (const M1176Tuning& t);
@@ -117,13 +118,23 @@ private:
     struct Chan
     {
         double v66 = 0.0, v26 = 0.0, q19 = 0.0, q20 = 0.0, p21 = 0.0;
+        // C22 and the gate's slow half as they would be with no signal: the cell's gain at rest as it moves
+        // after a RATIO or Q-bias change (through the same network), for the static gain
+        double vRest = 0.0, v26Rest = 0.0, restDb = 0.0;
         double va1 = 0.0, va2 = 0.0;        // rectifier anodes this sub-step
         std::vector<double> xb, kb;         // the input after the transformer (and the key), with look-ahead
+        std::vector<float> ab;              // INPUT (dB) as it was applied to each sample in xb
+        std::vector<float> traj;            // static gain (dB) per output sample of the last block
+        Delay trajDelay;                    // ... through the same delay as the audio (pad)
         double gHist[3] {}, rHist[3] {};    // the cell's small-signal gain and its residual, two samples back to now
         double v66f = 0.0, lp1 = 0.0, lp2 = 0.0;   // C22 as the gate sees it (band-limited), and its filter
         double vdPrev = 0.0;
         double inFlux = 0.0, outFlux = 0.0, inHyst = 0.0, outHyst = 0.0;
-        OnePole inHp, outHp, hpSc1, hpSc2;
+        double inHystLp = 0.0, outHystLp = 0.0;   // the hysteresis terms' slow part (a core's remanence passes no DC)
+        OnePole inHp;
+        ScHighPass scHp, scHpRes;   // the sidechain high-pass (at the sub-step rate): on the input, on the cell's residual
+        OnePole lineResHp;   // the line amplifier's distortion residual: no DC or sub-audio drift
+        OnePole cellResHp;   // ... and the FET cell's
         AdaaCurve::State pre, line;
         Delay pad;
         double inDb = -24.0, outDb = -20.0, inStep = 0.0, outStep = 0.0;
@@ -161,7 +172,7 @@ private:
     AdaaCurve preCurve, lineCurve;
     bool curvesBuilt = false;
     bool linked = true, extKey = false;
-    float scHpfHz = 0.0f, scHpfBuilt = -1.0f;
+    float scHpfHz = 0.0f;
     std::array<float, 2> grDb {}, cellGrDb {};
     int rampSteps = 1;
 };

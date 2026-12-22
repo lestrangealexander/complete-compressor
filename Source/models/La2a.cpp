@@ -59,13 +59,13 @@ La2a::La2a()
 
 void La2a::Chan::reset()
 {
-    inHp.reset(); outHp.reset(); hpSc1.reset(); hpSc2.reset(); hf.reset(); outLp.reset();
+    inHp.reset(); scHp.reset(); hf.reset(); outLp.reset(); resHp.reset();
     for (auto& u : up) u.reset();
     for (auto& d : dn) d.reset();
     pad.reset(); padOut.reset();
     std::fill (w.begin(), w.end(), 0.0f);
     inFlux = outFlux = light = 0.0;
-    inHyst = outHyst = shift = sagI = sagI1 = 0.0;
+    inHyst = outHyst = inHystLp = outHystLp = shift = sagI = sagI1 = 0.0;
     tube = {}; tubeOld = {};
     fadeLeft = fadeLen = 0;
     lightLp.reset();
@@ -168,13 +168,17 @@ void La2a::rebuildFilters (bool full)
     for (auto& c : ch)
     {
         c.inHp.setHighPass (tune.inHpHz, rate);
-        c.outHp.setHighPass (tune.outHpHz, rate);
+        c.scHp.prepare (rate, rate);
+        c.resHp.setHighPass (5.0, rate * (double) (1 << ampStages));
         if (! full) { c.outLp.updateTaps (taps); continue; }   // a voice change: the filters keep their state
         // buffers and half-bands are set up once, at the largest block; later only cleared
         if (maxBlock > capBlock)
         {
             const int cb = maxBlock;
             opSupply.assign ((size_t) cb, 1.0f);
+            c.traj.assign ((size_t) cb, 0.0f);
+            c.gOut.assign ((size_t) cb, 1.0f);
+            c.gAmp.assign ((size_t) cb, 1.0f);
             opSupply2.assign ((size_t) cb, 1.0f);
             c.w.assign ((size_t) cb, 0.0f);
             for (int k = 0; k < 3; ++k) c.stage[k].assign ((size_t) (cb << (k + 1)), 0.0f);
@@ -188,9 +192,11 @@ void La2a::rebuildFilters (bool full)
         c.outLp.setTaps (taps, std::max (maxBlock, capBlock));
         c.pad.setLength (padInner);
         c.padOut.setLength (std::max (0, rest));
+        c.trajDelay.setLength (kModelDelay * factor);   // GAIN acts at the input's sample; the output is this much later
+        c.gainAtOut.setLength (localDelay);              // ... and reaches the output transformer after the amplifier
+        c.gainAtAmp.setLength (ampStages == 0 ? 0 : (ampStages == 2 ? 12 : 13));   // ... and the curve, half way
     }
     if (full) capBlock = std::max (capBlock, maxBlock);
-    scHpfBuilt = -1.0f;
     hfBuilt = -1.0;
     const double dt = ctrlEvery / rate;
     aEl = 1.0 - std::exp (-1.0 / (rate * tune.elTau));
@@ -225,7 +231,8 @@ void La2a::reset()
         Cell dark;
         limitAmt[c] = limitTarget[c];
         dividerGains (dark, limitAmt[c], gOut[c], gTap[c]);
-        dOut[c] = dTap[c] = 0.0;
+        dOut[c] = dTap[c] = dNom[c] = 0.0;
+        nomNow[c] = nominalOut[c];
         grDb[c] = 0.0f;
     }
     ctrlCount = ctrlEvery;
@@ -236,6 +243,13 @@ void La2a::reset()
         gainDb[c] = 20.0 * std::log10 (std::max (gainTarget[c], 1.0e-6));
         ampGain[c] = gainTarget[c];
         gainLeft[c] = 0;
+        const float st = gainToDb ((float) (nominalOut[c] * ampGain[c]));
+        ch[c].trajDelay.fill (st);
+        const float g = (float) std::max (ampGain[c], 1.0e-6);
+        ch[c].gainAtOut.fill (g);
+        ch[c].gainAtAmp.fill (g);
+        ch[c].gAmpPrev = ch[c].gOutPrev = ch[c].gInPrev = g;
+        std::fill (ch[c].traj.begin(), ch[c].traj.end(), st);
     }
 }
 
@@ -285,15 +299,7 @@ void La2a::setParams (const StereoParams& sp, const SharedParams& s)
     linked = s.linked;
     extKey = s.extKey;
     scHpfHz = s.scHpfHz;
-
-    if (std::abs (scHpfHz - scHpfBuilt) > 0.01f)
-    {
-        scHpfBuilt = scHpfHz;
-        for (auto& c : ch)
-        {
-            if (scHpfHz > 0.0f) { c.hpSc1.setHighPass (scHpfHz, rate); c.hpSc2.setHighPass (scHpfHz, rate); }
-        }
-    }
+    for (auto& c : ch) c.scHp.setCutoff (scHpfHz);
     if (std::abs (hfTarget - hfBuilt) > 1.0e-4)
     {
         hfBuilt = hfTarget;
@@ -352,7 +358,8 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
     const double sagA = 1.0 - std::exp (-2.0 * dtS / dsn.supplyTau), sagPerAmp = dsn.supplyR / dsn.supply;
     // hysteresis: how far the core's state moves per unit of flux (rate-independent)
     const double inHw = 1.0 / tune.inHystW, outHw = 1.0 / tune.outHystW;
-    const bool useHp = scHpfHz > 0.0f, useKey = extKey && key != nullptr;
+    const double hystLpK = 2.0 * kPi * 2.0 / rate;
+    const bool useHp = ch[0].scHp.isActive() || ch[1].scHp.isActive(), useKey = extKey && key != nullptr;
     const bool link = linked && numCh == 2;
     const double limitStep = (double) ctrlEvery / (rate * 0.02);
 
@@ -379,6 +386,10 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
                 dividerGains (cell[c], limitAmt[c], o, t);
                 dOut[c] = (o - gOut[c]) / ctrlEvery;
                 dTap[c] = (t - gTap[c]) / ctrlEvery;
+                // the static gain follows the switch as the audio does (the divider with the cell dark)
+                Cell dark;
+                dividerGains (dark, limitAmt[c], o, t);
+                dNom[c] = (o - nomNow[c]) / ctrlEvery;
             }
         }
         for (int c = 0; c < numCh; ++c)
@@ -401,13 +412,21 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
             const double dIn = x * fluxStep;
             s.inFlux = s.inFlux * fluxLeak + dIn;
             s.inHyst = hysteresis (s.inHyst, dIn * inHw);
-            x -= inSatV * s.inFlux * s.inFlux * s.inFlux + tune.inHystV * s.inHyst;
+            // the core's error (its magnetising current through the source) passes no DC: a transformer's
+            // output is the change in its flux
+            const double ei = inSatV * s.inFlux * s.inFlux * s.inFlux + tune.inHystV * s.inHyst;
+            s.inHystLp += hystLpK * (ei - s.inHystLp);
+            x -= ei - s.inHystLp;
 
             gOut[c] += dOut[c];
             gTap[c] += dTap[c];
+            nomNow[c] += dNom[c];
             const double vo = x * gOut[c];
-            double sc = useKey ? (double) key[c][i] * nominalTap : x * gTap[c];
-            if (useHp) sc = s.hpSc2.process (s.hpSc1.process ((float) sc));
+            // the sidechain high-pass works on the signal ahead of the cell (the LA2A detects after it): a
+            // filter after the cell would see every move of the cell's gain on a big low note as an edge
+            double sc = useKey ? (double) key[c][i] : x;
+            if (useHp) { s.scHp.step(); sc = s.scHp.process (sc); }
+            sc *= useKey ? nominalTap : gTap[c];
             sc = s.hf.process ((float) (sc * prGain[c]));
             const double z = sc * invDrv;
             const double pw = drvPower.process ((float) z, s.drv);   // (6AQ5 output / its limit)^2
@@ -417,6 +436,22 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
             // GAIN pot into the 12AX7 / 12BH7 amplifier: the amplifier itself runs below, a block at a time
             const double w = vo * ampGain[c] * invClip;
             s.w[(size_t) i] = (float) w;
+            s.traj[(size_t) i] = s.trajDelay.process (gainToDb ((float) (nomNow[c] * ampGain[c])));
+            const float gNow = (float) std::max (ampGain[c], 1.0e-6);
+            s.gOut[(size_t) i] = s.gainAtOut.process (gNow);
+            s.gAmp[(size_t) i] = s.gainAtAmp.process (gNow);
+            // Turning GAIN down: everything after the pot that remembers the level (the bias shift, the supply
+            // sag, the coupling and the output core) comes down with it, as if the lower setting had always
+            // been there. A hardware pot turns slowly enough that these follow it; a plug-in control can jump
+            // 100 dB in a moment, and those memories would then be left over, far above the new level, where
+            // auto gain (which follows the pot) would bring them up to the old one.
+            if (gNow < s.gInPrev)
+            {
+                const double r = gNow / s.gInPrev;
+                s.sagI1 *= r;
+                s.sagI *= r;
+            }
+            s.gInPrev = gNow;
 
             // supply sag: the amplifier's and the panel driver's extra draw (the 6AQ5 draws more as the panel
             // is driven) through the supply's resistance and its two filter sections
@@ -436,8 +471,15 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
         const float* opV = c == 0 ? opSupply.data() : opSupply2.data();
         // one amplifier sample: the bias shift from grid current, the curve at the operating point, and
         // after a voice change the old amplifier faded out
-        auto amp = [&] (double u, double supply, double leak, double perAmp)
+        auto amp = [&] (double u, double supply, double leak, double perAmp, double gNow)
         {
+            if (gNow < s.gAmpPrev)
+            {
+                const double r = gNow / s.gAmpPrev;
+                s.shift *= r;
+                s.resHp.scaleState (r);
+            }
+            s.gAmpPrev = gNow;
             s.shift = s.shift * leak - tubeAmp.gridCurrentAvg (u, s.tube) * perAmp;
             if (s.shift > -1.0e-4) s.shift = 0.0;   // 0.1 mV: far below anything audible
             tubeAmp.setOperatingPoint (s.shift, supply, s.tube);
@@ -449,7 +491,9 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
                 const double a = 1.0 - (double) --s.fadeLeft / s.fadeLen;
                 r = ro + (r - ro) * a;
             }
-            return u + r;
+            // the output transformer blocks the DC and the slow drift of the amplifier's (asymmetric)
+            // distortion; the signal itself stays flat (phase-free) down to the model's 0.2 Hz
+            return u + s.resHp.processD (r);
         };
         if (ampStages > 0)
         {
@@ -470,7 +514,7 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
             for (int j = 0; j < m; ++j)
             {
                 if ((j & ((1 << sh) - 1)) == 0) supply = opV[j >> sh];
-                top[j] = (float) amp (top[j], supply, leak, perAmp);
+                top[j] = (float) amp (top[j], supply, leak, perAmp, s.gAmp[(size_t) (j >> sh)]);
             }
             s.pad.process (top, m);
             for (int k = ampStages - 1; k >= 0; --k)
@@ -480,16 +524,29 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
             }
         }
         else
-            for (int i = 0; i < n; ++i) y[i] = (float) amp (s.w[(size_t) i], opV[i], shiftLeak, shiftPerAmp);
+            for (int i = 0; i < n; ++i) y[i] = (float) amp (s.w[(size_t) i], opV[i], shiftLeak, shiftPerAmp, s.gAmp[(size_t) i]);
 
-        // output transformer
+        // output transformer. Nothing at the output keeps a long memory: the signal has no DC (it was
+        // blocked at the input), and the amplifier's distortion and the core's own error are blocked below
+        // 5 and 2 Hz where they arise, so turning GAIN (or anything) down leaves no slow tail behind
         for (int i = 0; i < n; ++i)
         {
-            double v = s.outHp.process ((float) (clip * y[i]));
+            const double g = s.gOut[(size_t) i];
+            if (g < s.gOutPrev)
+            {
+                const double r = g / s.gOutPrev;
+                s.outFlux *= r;
+                s.outHyst *= r;
+                s.outHystLp *= r;
+            }
+            s.gOutPrev = g;
+            double v = clip * y[i];
             const double dOutF = v * fluxStep;
             s.outFlux = s.outFlux * fluxLeak + dOutF;
             s.outHyst = hysteresis (s.outHyst, dOutF * outHw);
-            v -= outSatV * s.outFlux * s.outFlux * s.outFlux + tune.outHystV * s.outHyst;
+            const double eo = outSatV * s.outFlux * s.outFlux * s.outFlux + tune.outHystV * s.outHyst;
+            s.outHystLp += hystLpK * (eo - s.outHystLp);
+            v -= eo - s.outHystLp;
             y[i] = (float) v;
         }
         s.outLp.process (y, n);

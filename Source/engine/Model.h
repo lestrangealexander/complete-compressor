@@ -69,6 +69,10 @@ public:
     /** The model's small-signal gain with no gain reduction at the current settings, in dB: what auto gain
         cancels at once (the makeup controls and the unit's own gain structure). */
     virtual float staticGainDb (int ch) const noexcept = 0;
+    /** The same, per output sample of the last process() call (the model's rate): the static gain that
+        applied to that very sample, so auto gain cancels a level control exactly as it moves, never ahead
+        of it or behind. */
+    virtual const float* staticTrajectory (int ch) const noexcept = 0;
 };
 
 } // namespace cc

@@ -250,7 +250,7 @@ void M1176::prepareAll (double sessionRate, int maxSessionBlock)
 {
     int most = 0;   // the padding at the highest quality's factor: a later quality change allocates nothing
     for (int q = 0; q < kNumQualities; ++q) most = std::max (most, factorIndexFor (ModelId::M1176, q, sessionRate));
-    for (auto& c : ch) c.pad.setLength (kModelDelay << most);
+    for (auto& c : ch) { c.pad.setLength (kModelDelay << most); c.trajDelay.setLength (kModelDelay << most); }
     ensureBuffers (maxSessionBlock << most);
     if (! curvesBuilt)
     {
@@ -266,7 +266,13 @@ void M1176::ensureBuffers (int maxBlock)
     const int need = std::max (1, maxBlock) + 2 * kHalf + 1;
     if (need <= bufCap) return;
     bufCap = need;
-    for (auto& c : ch) { c.xb.assign ((size_t) need, 0.0); c.kb.assign ((size_t) need, 0.0); }
+    for (auto& c : ch)
+    {
+        c.xb.assign ((size_t) need, 0.0);
+        c.kb.assign ((size_t) need, 0.0);
+        c.ab.assign ((size_t) need, -120.0f);
+        c.traj.assign ((size_t) need, 0.0f);
+    }
 }
 
 void M1176::prepare (double r, int f, int quality, int maxBlock)
@@ -324,10 +330,13 @@ void M1176::prepare (double r, int f, int quality, int maxBlock)
     for (auto& c : ch)
     {
         c.pad.setLength (kModelDelay * factor - (kHalf - 1));   // the look-ahead is part of the model's delay
+        c.trajDelay.setLength (kModelDelay * factor - (kHalf - 1));
         c.inHp.setHighPass (0.1, rate);
-        c.outHp.setHighPass (0.2, rate);
+        c.lineResHp.setHighPass (5.0, rate);
+        c.cellResHp.setHighPass (5.0, rate);
+        c.scHp.prepare (rate * steps, rate);
+        c.scHpRes.prepare (rate * steps, rate);
     }
-    scHpfBuilt = -1.0f;
     reset();
 }
 
@@ -336,7 +345,8 @@ void M1176::reset()
     for (auto& c : ch)
     {
         const auto& b = c.ratio == 4 ? biasAll : bias;
-        c.v66 = c.v26 = c.v66f = b.w;
+        c.v66 = c.v26 = c.v66f = c.vRest = c.v26Rest = b.w;
+        c.restDb = 20.0 * std::log10 (restGain (b.w));
         c.lp2 = (lpB2 - lpA2) * b.w;               // the gate filter settled at rest
         c.lp1 = (lpB1 - lpA1) * b.w + c.lp2;
         std::fill (c.xb.begin(), c.xb.end(), 0.0);
@@ -346,12 +356,18 @@ void M1176::reset()
         c.p21 = b.tap[(size_t) c.ratio];
         c.va1 = c.va2 = c.p21;
         c.vdPrev = 0.0;
-        c.inFlux = c.outFlux = c.inHyst = c.outHyst = 0.0;
-        c.inHp.reset(); c.outHp.reset(); c.hpSc1.reset(); c.hpSc2.reset();
+        c.inFlux = c.outFlux = c.inHyst = c.outHyst = c.inHystLp = c.outHystLp = 0.0;
+        c.inHp.reset(); c.scHp.reset(); c.scHpRes.reset(); c.lineResHp.reset(); c.cellResHp.reset();
         c.pre = {}; c.line = {};
         c.pad.reset();
         c.inDb = c.inTarget; c.outDb = c.outTarget;
         c.inLeft = c.outLeft = 0;
+        std::fill (c.ab.begin(), c.ab.end(), (float) c.inDb);
+        {
+            const float st = (float) (c.inDb + c.outDb + 20.0 * std::log10 (tune.kIn * tune.preGain * tune.lineGain * restGain (b.w)));
+            c.trajDelay.fill (st);
+            std::fill (c.traj.begin(), c.traj.end(), st);
+        }
         c.ratioFrom = c.ratio;
         c.ratioMix = 1.0;
     }
@@ -399,16 +415,7 @@ void M1176::setParams (const StereoParams& sp, const SharedParams& s)
     linked = s.linked;
     extKey = s.extKey;
     scHpfHz = s.scHpfHz;
-    if (std::abs (scHpfHz - scHpfBuilt) > 0.01f)
-    {
-        scHpfBuilt = scHpfHz;
-        if (scHpfHz > 0.0f)
-            for (auto& c : ch)
-            {
-                c.hpSc1.setHighPass (scHpfHz, rate * steps);
-                c.hpSc2.setHighPass (scHpfHz, rate * steps);
-            }
-    }
+    for (auto& c : ch) { c.scHp.setCutoff (scHpfHz); c.scHpRes.setCutoff (scHpfHz); }
 }
 
 float M1176::staticGainDb (int c) const noexcept
@@ -427,10 +434,11 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
     const double dt = 1.0 / rate;
     const double fluxLeak = 1.0 - 2.0 * kPi * 2.0 / rate, fluxStep = 1.0 / (rate * kFluxRef);
     const double inSatV = tune.inSat * kFluxVolts, outSatV = tune.outSat * kFluxVolts, hw = 1.0 / tune.hystW;
+    const double hystLpK = 2.0 * kPi * 2.0 / rate;   // below 2 Hz the hysteresis term is a core's remanence: no output
     const double sD = tune.diodeN * kVt;
     const double a9 = 1.0 - std::exp (-dt / tune.tauGate);
     const bool link = linked && numCh == 2;
-    const bool useHp = scHpfHz > 0.0f, useKey = extKey && key != nullptr;
+    const bool useHp = ch[0].scHp.isActive() || ch[1].scHp.isActive(), useKey = extKey && key != nullptr;
     const double preClip = tune.preClip, invPre = 1.0 / preClip, lineClip = tune.lineClip, invLine = 1.0 / lineClip;
 
     // per channel: the control network at the current settings
@@ -544,13 +552,18 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
         for (int i = 0; i < n; ++i)
         {
             if (s.inLeft > 0) { s.inDb += s.inStep; if (--s.inLeft == 0) s.inDb = s.inTarget; k[c].aIn = dbToGain (s.inDb); }
-            // INPUT attenuator, input transformer (flux: saturation and hysteresis), R4 termination
-            double x = s.inHp.process ((float) (io[c][i] * k[c].aIn));
+            // input transformer at the line level (flux: saturation and hysteresis), then the INPUT control
+            // across its secondary
+            double x = s.inHp.process (io[c][i]);
             const double dIn = x * fluxStep;
             s.inFlux = s.inFlux * fluxLeak + dIn;
             s.inHyst = hysteresis (s.inHyst, dIn * hw);
-            x -= inSatV * s.inFlux * s.inFlux * s.inFlux + tune.inHystV * s.inHyst;
-            xb[i] = x;
+            // the core's error (magnetising current through the source) passes no DC
+            const double ei = inSatV * s.inFlux * s.inFlux * s.inFlux + tune.inHystV * s.inHyst;
+            s.inHystLp += hystLpK * (ei - s.inHystLp);
+            x -= ei - s.inHystLp;
+            xb[i] = x * k[c].aIn;
+            s.ab[(size_t) (2 * kHalf + i)] = (float) s.inDb;
             kb[i] = useKey ? (double) key[c][i] * k[c].aIn : 0.0;
         }
     }
@@ -560,6 +573,8 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
     const double h = dt / steps, cdt = h / tune.cCouple, gR = 1.0 / tune.r52;
     const double keyScale = tune.kIn * tune.preGain;
     const double mixStep = 1.0 / (0.02 * rate), gateK = 1.0 - std::exp (-dt / 0.005);
+    const double gainConstDb = 20.0 * std::log10 (tune.kIn * tune.preGain * tune.lineGain);
+    const double cOverDt = tune.c22 / dt;
     for (int i = 0; i < n; ++i)
     {
         const int p = kHalf + 1 + i;   // this sample's place in the buffers
@@ -587,11 +602,14 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
             const double v66 = link ? ch[0].v66f : s.v66f;
             const double vg = 0.5 * (v66 + s.v26);
             const double vth = tune.kIn * s.xb[(size_t) p];
-            const double vd = solveCell (vth, vg, s.vdPrev);
-            s.vdPrev = vd;
+            const double vdRaw = solveCell (vth, vg, s.vdPrev);
+            s.vdPrev = vdRaw;
             const double g = restGain (vg);
             s.gHist[0] = s.gHist[1]; s.gHist[1] = s.gHist[2]; s.gHist[2] = g;
-            s.rHist[0] = s.rHist[1]; s.rHist[1] = s.rHist[2]; s.rHist[2] = vd - g * vth;
+            s.rHist[0] = s.rHist[1]; s.rHist[1] = s.rHist[2]; s.rHist[2] = vdRaw - g * vth;
+            // the cell's (even-order) distortion carries DC and its slow drift, which the coupling caps
+            // after it block (C7, C8: a few Hz); the signal itself passes them flat
+            const double vd = g * vth + s.cellResHp.processD (vdRaw - g * vth);
 
             // preamp
             const double u = tune.preGain * vd * invPre;
@@ -599,18 +617,27 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
 
             // OUTPUT, class A line amp, output transformer
             const double ul = k[c].aOut * vpre * tune.lineGain * invLine;
-            double y = lineClip * (ul + lineCurve.process ((float) ul, s.line));
-            y = s.outHp.process ((float) y);
+            // the output transformer blocks the DC and slow drift of the line amp's (asymmetric) distortion.
+            // Nothing at the output keeps a long memory (the signal's DC was blocked at the input), so turning
+            // INPUT or OUTPUT down leaves no slow tail behind
+            double y = lineClip * (ul + s.lineResHp.processD (lineCurve.process ((float) ul, s.line)));
+            const double stNow = s.ab[(size_t) p] + s.outDb + gainConstDb + s.restDb;
             const double dOut = y * fluxStep;
             s.outFlux = s.outFlux * fluxLeak + dOut;
             s.outHyst = hysteresis (s.outHyst, dOut * hw);
-            y -= outSatV * s.outFlux * s.outFlux * s.outFlux + tune.outHystV * s.outHyst;
+            const double eo = outSatV * s.outFlux * s.outFlux * s.outFlux + tune.outHystV * s.outHyst;
+            s.outHystLp += hystLpK * (eo - s.outHystLp);
+            y -= eo - s.outHystLp;
             io[c][i] = (float) y;
+            // the static gain this sample had: INPUT as applied to it, OUTPUT now, the unit's gain at rest
+            s.traj[(size_t) i] = s.trajDelay.process ((float) stNow);
         }
 
         // between samples p-1 and p: the cell's output rebuilt from the band-limited input (its gain and small
         // nonlinear residual follow parabolas through the last three samples), then the preamp, the ratio
         // tap, Q7..Q10 (two outputs in antiphase, each with its swing), the rectifier, C22, the coupling caps
+        if (useHp)
+            for (int c = 0; c < numCh; ++c) { ch[(size_t) c].scHp.step(); ch[(size_t) c].scHpRes.step(); }
         for (int j = 1; j <= steps; ++j)
         {
             const double fr = (double) j / steps, xq = fr - 1.0;
@@ -634,11 +661,16 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
                     double xx = 0.0;
                     for (int t = 0; t < 2 * kHalf; ++t) xx += w[t] * xb[t];
                     const double gs = q0 * s.gHist[0] + q1 * s.gHist[1] + q2 * s.gHist[2];
-                    const double rs = q0 * s.rHist[0] + q1 * s.rHist[1] + q2 * s.rHist[2];
+                    double rs = q0 * s.rHist[0] + q1 * s.rHist[1] + q2 * s.rHist[2];
+                    // The sidechain high-pass takes the low end out of what the detector hears. The 1176 detects
+                    // its own output (feedback), so the filter goes ahead of the cell's gain: filtering after it
+                    // would turn every step of the gain on a big low note into an edge the filter passes, which
+                    // the detector answers with more gain reduction, and so on, slamming the gain down
+                    if (useHp) { xx = s.scHp.process (xx); rs = s.scHpRes.process (rs); }
                     const double us = tune.preGain * (gs * tune.kIn * xx + rs) * invPre;
                     sc = preClip * (std::abs (us) < 0.25 ? us : clip8 (us));
                 }
-                if (useHp) sc = s.hpSc2.process (s.hpSc1.process ((float) sc));
+                if (useHp && useKey) sc = s.scHp.process (sc);
                 const double vs = k[c].sc * sc;
                 const double l8 = -tune.g8 * vs, l10 = tune.g10 * vs;
                 // the transistors' swing limits only lower an anode, so the unlimited outputs bound it: a
@@ -684,6 +716,13 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
         {
             auto& s = ch[(size_t) c];
             s.v26 += a9 * (s.v66 - s.v26);
+            // the rest: C22 through R56/R57 and R7 alone (no rectifier current), C9 after it
+            if (std::abs (s.vRest - k[c].w) > 1.0e-7 || std::abs (s.v26Rest - s.vRest) > 1.0e-7)
+            {
+                s.vRest = (cOverDt * s.vRest + k[c].w * k[c].gRel + s.v26Rest * gGate) / (cOverDt + k[c].gRel + gGate);
+                s.v26Rest += a9 * (s.vRest - s.v26Rest);
+                s.restDb = 20.0 * std::log10 (restGain (0.5 * (s.vRest + s.v26Rest)));
+            }
             s.p21 += k[c].a21 * (k[c].tap - s.p21);
         }
     }
@@ -694,6 +733,7 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
         auto& s = ch[(size_t) c];
         std::copy (s.xb.begin() + n, s.xb.begin() + n + 2 * kHalf, s.xb.begin());
         std::copy (s.kb.begin() + n, s.kb.begin() + n + 2 * kHalf, s.kb.begin());
+        std::copy (s.ab.begin() + n, s.ab.begin() + n + 2 * kHalf, s.ab.begin());
     }
 
     for (int c = 0; c < numCh; ++c)

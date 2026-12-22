@@ -6,9 +6,13 @@
 //
 // Changing model holds the level: the outgoing model keeps playing while the new one runs alongside on the
 // same signal until its detector has settled, then the two are crossfaded with the new one matched to the
-// old one's level, and that match is handed over (to the engine's auto gain when AG is on, or ramped away to
-// the new unit's own level when it is off). A quality change of the same model can't run twice at once: it
-// fades to the dry signal held at the model's level, settles, and hands over the same way.
+// old one's level, and that match is handed over (to auto gain's compensation when AG is on, or ramped away
+// to the new unit's own level when it is off). A quality change of the same model can't run twice at once:
+// it fades to the dry signal held at the model's level, settles, and hands over the same way.
+//
+// The slot also gives, per sample of its output, the compensation auto gain applies for it: the running
+// model's static gain exactly as it applied to that sample (so a level control is cancelled as it moves,
+// never ahead of it or behind), plus what a model change hands over.
 #pragma once
 
 #include "Model.h"
@@ -37,16 +41,16 @@ public:
     int activeFactorIndex() const noexcept { return factorIndex; }
     bool isSwitching() const noexcept { return phase != Phase::Run; }
     float gainReductionDb (int ch) const noexcept;
-    /** The gain auto gain cancels at once: the running model's (during a change, the outgoing one's until the
-        hand-over is taken by the engine). */
+    /** The running model's static gain now (dB), for display. */
     float staticGainDb (int ch) const noexcept;
 
-    /** During a change, per sample of the last process() call: dB the engine adds to that compensation so
-        the level holds while the slot hands over. Null when there is none in that block. */
-    const float* handoverDb (int ch) const noexcept { return eActive ? eDb[ch & 1].data() : nullptr; }
-    /** Once, after the block in which a change finished: the new model's static gain per channel and the
-        change in its loudness loss (mean of the channels, dB) for the engine to fold into its compensation. */
-    bool takeHandover (float* staticNowDb, float& lossShiftDb) noexcept;
+    /** Per sample of the last process() call, aligned with the slot's output: the dB auto gain adds for this
+        slot (the static gain cancelled, plus a model change's hand-over). */
+    const float* compensationDb (int ch) const noexcept { return comp[ch & 1].data(); }
+    /** The loudness difference past model changes have handed over (dB, inside compensationDb): auto gain's
+        held value plus this is what the session saves. */
+    float handedOverDb() const noexcept { return lossOffset; }
+    void clearHandedOver() noexcept { lossOffset = 0.0f; }
 
     static constexpr int kLatency = Oversampler::kLatency + kModelDelay;
     /** Base-rate samples between the slot's input and the model seeing it at 2x (the first upsampling
@@ -60,6 +64,7 @@ private:
     void beginChange (ModelId next, int nextFactor) noexcept;
     void startIncoming() noexcept;
     void runModel (ModelId m, int set, float* const* io, const float* const* key, int numCh, int n, std::vector<float>* out) noexcept;
+    static int trajectoryDelay (int factorIndex) noexcept;
 
     double rate = 48000.0;
     int maxBlock = 512;
@@ -74,7 +79,9 @@ private:
     Oversampler os[2][2], osKey[2][2];
     int setFactor[2] { 0, 0 }, cur = 0;
     Delay dry[2];
-    std::vector<float> osBuf[2][2], keyBuf[2][2], dryBuf[2], outA[2], outB[2], eDb[2];
+    std::vector<float> osBuf[2][2], keyBuf[2][2], dryBuf[2], outA[2], outB[2], comp[2];
+    Delay trajDelay[2][2];             // [set][channel]: a model's static gain, decimated, to the slot's output
+    std::vector<float> trajBase[2][2];
 
     // the change in progress
     Phase phase = Phase::Run;
@@ -84,11 +91,11 @@ private:
     float holdGain[2] { 1.0f, 1.0f };
     float stA[2] {}, stB[2] {};      // static gains, dB: outgoing (held), incoming
     float hDb[2] {}, eEnd[2] {};     // the incoming model's level match, and the engine's share at the end
-    float lossShift = 0.0f;
+    float lossShift = 0.0f, lossOffset = 0.0f;
     double pA[2] {}, pB[2] {};       // the two outputs' power over the measuring window
     float x = 0.0f;                  // fade position 0..1
     int count = 0, warmLen = 1, measureLen = 1, fadeLen = 1, crossLen = 1, handLen = 1;
-    bool eActive = false, handoverReady = false;
+
     double inPow[2] {}, outPow[2] {}; // the running model's level, tracked (for a quality change)
 };
 

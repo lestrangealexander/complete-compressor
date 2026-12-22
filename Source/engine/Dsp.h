@@ -179,9 +179,87 @@ public:
         z = b1 * x - a1 * y;
         return (float) y;
     }
+    double processD (double x) noexcept
+    {
+        const double y = b0 * x + z;
+        z = b1 * x - a1 * y;
+        return y;
+    }
+    /** Scales the filter's memory, as if all the input it has seen had been scaled by r. */
+    void scaleState (double r) noexcept { z *= r; }
 
 private:
     double b0 = 1.0, b1 = 0.0, a1 = 0.0, z = 0.0;
+};
+
+//==============================================================================
+/** The sidechain high-pass every model shares: 12 dB/oct Butterworth, as a trapezoidal state-variable filter
+    (its state stays continuous when the cutoff moves). The cutoff glides in log-frequency and switching it in
+    or out crossfades (it starts from rest when switched in), so moving or switching it never makes the
+    detector jump.
+    process() runs at the filter's own rate (a model's sidechain rate); step() once per model sample. */
+class ScHighPass
+{
+public:
+    /** fsFilter: the rate process() runs at; stepsPerSecond: how often step() is called. */
+    void prepare (double fsFilter, double stepsPerSecond) noexcept
+    {
+        fs = fsFilter;
+        glideK = 1.0 - std::exp (-1.0 / (stepsPerSecond * 0.02));   // cutoff: 20 ms
+        fadeStep = 1.0 / std::max (1.0, stepsPerSecond * 0.02);      // in/out: 20 ms
+        logFc = logTarget;
+        updateCoefficients();
+    }
+    void reset() noexcept
+    {
+        ic1 = ic2 = 0.0;
+        logFc = logTarget;
+        amount = on ? 1.0 : 0.0;
+        updateCoefficients();
+    }
+    /** 0 = out. */
+    void setCutoff (double hz) noexcept
+    {
+        if (! isActive() && hz > 0.0) ic1 = ic2 = 0.0;   // nothing remembered from before it was out
+        on = hz > 0.0;
+        if (on) logTarget = std::log (std::clamp (hz, 5.0, 0.45 * fs));
+    }
+    bool isActive() const noexcept { return on || amount > 0.0; }
+    void step() noexcept
+    {
+        const double target = on ? 1.0 : 0.0;
+        if (amount != target)
+            amount = amount < target ? std::min (target, amount + fadeStep) : std::max (target, amount - fadeStep);
+        if (std::abs (logTarget - logFc) > 1.0e-5)
+        {
+            logFc += glideK * (logTarget - logFc);
+            updateCoefficients();
+        }
+    }
+    double process (double x) noexcept
+    {
+        const double v3 = x - ic2;
+        const double v1 = a1 * ic1 + a2 * v3;
+        const double v2 = ic2 + a2 * ic1 + a3 * v3;
+        ic1 = 2.0 * v1 - ic1;
+        ic2 = 2.0 * v2 - ic2;
+        const double hp = x - kSqrt2 * v1 - v2;
+        return x + amount * (hp - x);
+    }
+
+private:
+    static constexpr double kSqrt2 = 1.4142135623730951;   // 1/Q for Butterworth
+    void updateCoefficients() noexcept
+    {
+        const double g = std::tan (kPi * std::min (std::exp (logFc), 0.45 * fs) / fs);
+        a1 = 1.0 / (1.0 + g * (g + kSqrt2));
+        a2 = g * a1;
+        a3 = g * a2;
+    }
+    double fs = 48000.0, glideK = 0.001, fadeStep = 0.001;
+    double logTarget = std::log (100.0), logFc = std::log (100.0), amount = 0.0;
+    bool on = false;
+    double a1 = 1.0, a2 = 0.0, a3 = 0.0, ic1 = 0.0, ic2 = 0.0;
 };
 
 //==============================================================================
