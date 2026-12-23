@@ -1,7 +1,7 @@
 """Runs the plug-in's 1176 model (build_cli/m1176_probe) on the same tests as the circuit simulation."""
 import numpy as np, subprocess, tempfile, os
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BIN = os.path.join(ROOT, 'build_cli', 'm1176_probe')
+BIN = os.environ.get('PROBE_BIN', os.path.join(ROOT, 'build_cli', 'm1176_probe'))
 FS = 192000.0
 def run(x, in_db, out_db, attack, release, ratio, tune=None, fs=FS):
     with tempfile.TemporaryDirectory() as d:
