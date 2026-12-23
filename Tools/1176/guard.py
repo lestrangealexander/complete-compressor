@@ -11,6 +11,8 @@ import numpy as np
 import soundfile as sf
 from concurrent.futures import ProcessPoolExecutor
 from scipy.signal import hilbert, butter, sosfiltfilt
+# INPUT offset for the same drive (-22 from v1.2 on; set IN76_SHIFT=0 for older builds)
+D76 = float(os.environ.get('IN76_SHIFT', '-22'))
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FS = 48000
@@ -39,7 +41,7 @@ def static_point(job):
     ratio, lvl = job
     t = np.arange(int(3.5 * FS)) / FS
     with tempfile.TemporaryDirectory() as d:
-        y = render(amp(lvl) * np.sin(2 * np.pi * 997 * t), d, in76=-10, ratio76=ratio, att76=3, rel76=7)
+        y = render(amp(lvl) * np.sin(2 * np.pi * 997 * t), d, in76=-10 + D76, ratio76=ratio, att76=3, rel76=7)
     seg = y[int(3.0 * FS):]
     return 20 * np.log10(np.sqrt(np.mean(seg ** 2)) * np.sqrt(2) / amp(0.0))
 
@@ -54,7 +56,7 @@ def burst(job):
     ga, gr_ = [], []
     for ph in (0.0, 0.5 * np.pi, np.pi, 1.5 * np.pi):
         with tempfile.TemporaryDirectory() as d:
-            y = render(a * np.sin(2 * np.pi * 997 * (t - t[n0]) + ph), d, in76=-20, ratio76=0, att76=att, rel76=rel)
+            y = render(a * np.sin(2 * np.pi * 997 * (t - t[n0]) + ph), d, in76=-20 + D76, ratio76=0, att76=att, rel76=rel)
         env = np.abs(hilbert(y))
         env = sosfiltfilt(butter(2, 3000, fs=FS, output='sos'), env)
         g = env / a

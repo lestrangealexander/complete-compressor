@@ -94,7 +94,7 @@ def _alias_worst(fs, q, settings):
             n = fs * 2
             t = np.arange(n) / fs
             x = vu_amp(lvl) * np.sin(2 * np.pi * f0 * t)
-            y, _ = render(np.stack([x, x], 1), fs, pr=pr, gain=gain, ag=0, quality=q, mode=mode)
+            y, _ = render(np.stack([x, x], 1), fs, pr=pr2a(pr), gain=gain, ag=0, quality=q, mode=mode)
             seg = y[fs // 2:fs // 2 + fs, 0]   # 1 s, steady
             w = np.kaiser(len(seg), 30.0)   # sidelobes far below the bar
             S = np.abs(np.fft.rfft(seg * w))
@@ -140,7 +140,7 @@ def thd():
 
     def measure(lvl, pr, voice, gain=30):
         x = vu_amp(lvl) * np.sin(2 * np.pi * 997 * t)
-        y, out = render(np.stack([x, x], 1), fs, pr=pr, gain=gain, voice=voice, ag=0)
+        y, out = render(np.stack([x, x], 1), fs, pr=pr2a(pr), gain=gain, voice=voice, ag=0)
         seg = y[fs:2 * fs, 0]
         w = np.blackman(len(seg)); S = np.abs(np.fft.rfft(seg * w)); f = np.fft.rfftfreq(len(seg), 1 / fs)
         fund = S[np.argmin(np.abs(f - 997))]
@@ -176,13 +176,13 @@ def clicks():
     x2 = np.stack([x, 0.9 * x], 1)
     ok = True
     for name, base, change in (('MODE compress -> limit', {}, 'mode=1'), ('VOICE vintage -> reissue', {}, 'voice=1'),
-                               ('PEAK REDUCTION 45 -> 90', {}, 'pr=90'), ('GAIN 40 -> 80', {}, 'gain=80'),
+                               ('PEAK REDUCTION 45 -> 90', {}, f'pr={pr2a(90)}'), ('GAIN 40 -> 80', {}, 'gain=80'),
                                ('slot B OFF -> LA2A', {}, 'b=la2a'), ('slot A LA2A -> OFF', {}, 'a=off'),
                                ('quality STD -> HQ', {}, 'quality=2'), ('quality STD -> ECO', {}, 'quality=0'),
                                ('STEREO LINK -> DUAL', {}, 'stereo=1'), ('STEREO LINK -> M/S', {}, 'stereo=2'),
                                ('BYPASS on', {}, 'bypass=1'), ('MIX 100 -> 0', {}, 'mix=0'), ('AG off', {}, 'ag=0'),
                                ('DELTA on', {}, 'delta=1'), ('SC HPF off -> 200 Hz', {}, 'schpf=200')):
-        y, _ = render(x2, fs, pr=45, sched=f'2.0:{change}', **base)
+        y, _ = render(x2, fs, pr=pr2a(45), sched=f'2.0:{change}', **base)
         d2 = np.abs(np.diff(y[:, 0], 2))
         # against the steadier of before and after (a setting can rightly add harmonics, which raise it)
         steady = max(d2[int(1.0 * fs):int(1.9 * fs)].max(), d2[int(3.0 * fs):int(3.9 * fs)].max())
@@ -227,7 +227,7 @@ def autogain():
     for mode in (0, 1):
         for pr in (20, 45, 70, 90):
             for gain in (20, 40, 70):
-                y, out = render(x, fs, pr=pr, gain=gain, mode=mode, ag=1)
+                y, out = render(x, fs, pr=pr2a(pr), gain=gain, mode=mode, ag=1)
                 d = meter.integrated_loudness(y[start:]) - ref
                 gr = float(out.split('gr_last ')[1].split()[0])
                 locked = ' ag_locked 1' in out
@@ -240,7 +240,18 @@ def autogain():
 
 
 # ----------------------------------------------------------------------------------------------- the 1176
+# The LA2A's PEAK REDUCTION for a given sidechain drive: v1.2 raised the sidechain 12.1 dB (Teletronix: compression
+# from about -30 dBm at full PEAK REDUCTION), so the checks turn PR down along its taper to keep their operating points.
+D2A, PR_TAPER = 12.1, 138.480
+def pr2a(pr):
+    t = (PR_TAPER ** (pr / 100.0) - 1.0) / (PR_TAPER - 1.0) / 10 ** (D2A / 20.0)
+    return round(100.0 * np.log(1.0 + t * (PR_TAPER - 1.0)) / np.log(PR_TAPER), 2)
+
+
 M76 = dict(a='1176')
+# The 1176's INPUT (dB of attenuation) for a given drive: v1.2 moved 22 dB of gain ahead of the compressor
+# (UREI's -32 dBm threshold), so every operating point below sits 22 dB further down the dial than before.
+D76 = -22.0
 
 
 def latency76():
@@ -285,7 +296,7 @@ def _alias76(fs, q, settings):
             n = fs * 2
             t = np.arange(n) / fs
             x = vu_amp(lvl) * np.sin(2 * np.pi * f0 * t)
-            y, _ = render(np.stack([x, x], 1), fs, in76=inp, out76=outp, ratio76=ratio, att76=7, rel76=7, ag=0, quality=q, **M76)
+            y, _ = render(np.stack([x, x], 1), fs, in76=inp + D76, out76=outp, ratio76=ratio, att76=7, rel76=7, ag=0, quality=q, **M76)
             seg = y[fs // 2:fs // 2 + fs, 0]
             w = np.kaiser(len(seg), 30.0)
             S = np.abs(np.fft.rfft(seg * w))
@@ -347,9 +358,9 @@ def thd76():
     for f0, bar in ((997, 0.5), (50, None), (15000 / 3 - 3, 0.5)):
         lvl = 4.0
         for _ in range(5):
-            _, _, gr = measure(f0, lvl, in76=-10, out76=-20, ratio76=3, att76=7, rel76=7)
+            _, _, gr = measure(f0, lvl, in76=-10 + D76, out76=-20, ratio76=3, att76=7, rel76=7)
             lvl += (7.0 - gr) * 0.25
-        h, o, gr = measure(f0, lvl, in76=-10, out76=-20, ratio76=3, att76=7, rel76=7)
+        h, o, gr = measure(f0, lvl, in76=-10 + D76, out76=-20, ratio76=3, att76=7, rel76=7)
         thd_pct = 100 * np.sqrt(np.sum(h ** 2))
         detail = f'{gr:.1f} dB GR: THD {thd_pct:.2f} %  H2 {20 * np.log10(h[0]):.1f}  H3 {20 * np.log10(h[1]):.1f} dB'
         if bar is None:
@@ -366,8 +377,8 @@ def clicks76():
     x = vu_amp(2) * np.sin(2 * np.pi * 220 * t)
     x2 = np.stack([x, 0.9 * x], 1)
     ok = True
-    base = dict(in76=-14, out76=-20, att76=3, rel76=5, **M76)
-    for name, change in (('INPUT -14 -> -6', 'in76=-6'), ('OUTPUT -20 -> -10', 'out76=-10'),
+    base = dict(in76=-14 + D76, out76=-20, att76=3, rel76=5, **M76)
+    for name, change in (('INPUT -36 -> -28', f'in76={-6 + D76:g}'), ('OUTPUT -20 -> -10', 'out76=-10'),
                          ('RATIO 4 -> 20', 'ratio76=3'), ('RATIO 4 -> ALL', 'ratio76=4'),
                          ('ATTACK 3 -> 7', 'att76=7'), ('ATTACK 3 -> OFF', 'att76=0'), ('RELEASE 5 -> 1', 'rel76=1'),
                          ('R86 trim null -> 100 ohm', 'trim76=1'), ('Q-bias 1 -> 2 dB', 'qbias76=2'),
@@ -398,7 +409,7 @@ def _ag76_one(job):
     d = tempfile.mkdtemp(prefix='cc_ag_', dir=TMP)
     src, dst = os.path.join(d, 'in.wav'), os.path.join(d, 'out.wav')
     sf.write(src, x.astype(np.float32), fs, subtype='FLOAT')
-    args = [RENDER, src, dst] + [f'{k}={v}' for k, v in dict(in76=inp, out76=outp, ratio76=ratio, att76=att, rel76=5, ag=1, **M76).items()]
+    args = [RENDER, src, dst] + [f'{k}={v}' for k, v in dict(in76=inp + D76, out76=outp, ratio76=ratio, att76=att, rel76=5, ag=1, **M76).items()]
     out = subprocess.run(args, capture_output=True, text=True, check=True).stdout
     y, _ = sf.read(dst, dtype='float64')
     return (meter.integrated_loudness(y[start:]) - meter.integrated_loudness(x[start:]),
@@ -439,7 +450,7 @@ def autogain76():
 def cpu76():
     print('cpu (1176): one stereo instance, 48 kHz, block 256')
     for q in (0, 1, 2):
-        out = subprocess.run([RENDER, '--cpu', 'seconds=10', f'quality={q}', 'a=1176', 'in76=-10'], capture_output=True, text=True, check=True).stdout
+        out = subprocess.run([RENDER, '--cpu', 'seconds=10', f'quality={q}', 'a=1176', f'in76={-10 + D76:g}'], capture_output=True, text=True, check=True).stdout
         print('  INFO  ' + ['ECO', 'STD', 'HQ'][q] + ': ' + out.strip())
     return True
 

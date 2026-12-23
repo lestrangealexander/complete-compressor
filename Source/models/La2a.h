@@ -59,7 +59,7 @@ struct La2aTuning
     double ampMaxGain = 171.0, ampH2 = 0.016, ampClipV = 11.0, ampKnee = 6.0;
     // sidechain: gain (dB) from the PEAK REDUCTION pot to the panel, HF emphasis at 50 % (dB) and its corner,
     // the 6AQ5's swing (volts peak) and how hard it limits
-    double scGainDb = 52.212, hfEmphasisDb = 4.0, hfEmphasisHz = 2500.0, drvClipV = 217.687, drvKnee = 2.0;
+    double scGainDb = 64.312, hfEmphasisDb = 4.0, hfEmphasisHz = 2500.0, drvClipV = 217.687, drvKnee = 2.0;
     // panel + photoresistor: light smoothing (s), conductance law G = kCell * (light / 100 V^2)^q (siemens)
     double elTau = 5.089e-05, kCell = 0.00033124, q = 1.69387;
     // photoresistor dynamics (s): attack, fast release, memory share, memory charge, slow release, history

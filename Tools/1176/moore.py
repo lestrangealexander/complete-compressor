@@ -14,6 +14,8 @@ import numpy as np
 import soundfile as sf
 from concurrent.futures import ProcessPoolExecutor
 from scipy.signal import butter, sosfiltfilt, hilbert
+# INPUT offset for the same drive (-22 from v1.2 on; set IN76_SHIFT=0 for older builds)
+D76 = float(os.environ.get('IN76_SHIFT', '-22'))
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FS = 48000
@@ -87,7 +89,7 @@ def measure(row):
     with tempfile.TemporaryDirectory() as d:
         kw = dict(ratio76=ratio, att76=att, rel76=rel)
         # secant on the INPUT dial (dB) for the target meter reading
-        dial, grs = [-10.0, -4.0], []
+        dial, grs = [-10.0 + D76, -4.0 + D76], []
         for dv in dial:
             _, gr = render(signal(kind, secs), d, in76=dv, **kw)
             grs.append(meter(gr, 3.0, 3.9))
@@ -96,7 +98,7 @@ def measure(row):
                 break
             s = (grs[-1] - grs[-2]) / (dial[-1] - dial[-2]) if dial[-1] != dial[-2] else 0.8
             s = max(s, 0.2)
-            dv = min(0.0, max(-40.0, dial[-1] + (target - grs[-1]) / s))
+            dv = min(0.0, max(-62.0, dial[-1] + (target - grs[-1]) / s))
             _, gr = render(signal(kind, secs), d, in76=dv, **kw)
             dial.append(dv); grs.append(meter(gr, 3.0, 3.9))
         best = int(np.argmin(np.abs(np.array(grs) - target)))

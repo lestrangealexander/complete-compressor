@@ -55,8 +55,9 @@ namespace m1176
     (Tools/1176/NOTES.md); the FET and trim are tuned to measurements of a vintage Rev D. */
 struct M1176Tuning
 {
-    // input: attenuator -> input transformer -> R4 termination; kIn sets UA's 45 dB through the unit
-    double kIn = 0.145, rCell = 27096.0;                     // R5 plus the transformer's source resistance
+    // input: attenuator -> input transformer -> R4 termination. kIn and lineGain split UA's 45 dB through the
+    // unit so that, with INPUT fully up, 4:1 starts compressing (1 dB) at UREI's published -32 dBm
+    double kIn = 1.868, rCell = 27096.0;                     // R5 plus the transformer's source resistance
     // gain-reduction FET (2N5457 class): I = h(Vgs) - h(Vgd), h(v) = beta sp(v - vto)^2 (1 + kappa sp)
     double beta = 1.125e-3, vto = -1.372, smooth = 0.10, kappa = 0.0;   // smooth: a real JFET's gradual pinch-off (Tools/1176/NOTES.md)
     double sourceShare = 0.5;    // the source's share of the signal (C28 to the R18/R84 divider)
@@ -87,7 +88,7 @@ struct M1176Tuning
     double gateLpHz = 50000.0;
     double diodeIs = 1.0e-11, diodeN = 1.9;
     // line amp (Q4..Q6, class A) and output transformer: gain with OUTPUT fully up, swing, 2nd harmonic
-    double lineGain = 60.1, lineClip = 24.0, lineH2 = 4.75e-5;
+    double lineGain = 4.666, lineClip = 24.0, lineH2 = 4.75e-5;   // lineGain: see kIn
     // transformers: DC blocks far below the audio band (no phase), core saturation and hysteresis
     double inSat = 0.004, inHystV = 4.0e-4, outSat = 0.0015, outHystV = 4.0e-4, hystW = 0.02;
 };
