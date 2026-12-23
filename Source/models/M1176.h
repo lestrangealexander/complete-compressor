@@ -58,25 +58,25 @@ struct M1176Tuning
     // input: attenuator -> input transformer -> R4 termination; kIn sets UA's 45 dB through the unit
     double kIn = 0.145, rCell = 27096.0;                     // R5 plus the transformer's source resistance
     // gain-reduction FET (2N5457 class): I = h(Vgs) - h(Vgd), h(v) = beta sp(v - vto)^2 (1 + kappa sp)
-    double beta = 1.125e-3, vto = -1.372, smooth = 0.03, kappa = 0.0;   // smooth: a real JFET's soft pinch-off (balances the measured IMD and release tail)
+    double beta = 1.125e-3, vto = -1.372, smooth = 0.10, kappa = 0.0;   // smooth: a real JFET's gradual pinch-off (Tools/1176/NOTES.md)
     double sourceShare = 0.5;    // the source's share of the signal (C28 to the R18/R84 divider)
     double gateShare = 0.75;     // the gate's share (R6/R7 from the R86 tap): 0.75 = the distortion null (set by DistTrim)
     double restLossDb = 1.0;     // Q-bias calibration: R59 set for 1 dB of loss at rest (UA procedure)
     // preamp (Q2, Q3, Q14) and its swing
     double preGain = 20.4, preClip = 9.5;
     // sidechain: ratio-board tap into Q7 (loaded), Q8/Q10 gains and swings, rectifier, C22 network
-    std::array<double, 5> scTap { 0.1106, 0.1981, 0.2971, 0.5095, 0.3466 };   // ALL: +0.8 %, re-centred (anode offset, attack trim)
-    double g8 = 9.10, g10 = 8.94, e8Lo = -13.8, e8Hi = 15.2, e10Lo = -16.2, e10Hi = 12.8;
+    std::array<double, 5> scTap { 0.12222, 0.20694, 0.30371, 0.51654, 0.35160 };   // re-centred to the circuit's thresholds (NOTES.md)
+    double g8 = 9.10, g10 = 9.10, e8Lo = -13.8, e8Hi = 15.2, e10Lo = -16.2, e10Hi = 12.8;
     double relTaper = 1.0;             // RELEASE pot law: the share of R56 in circuit is x^relTaper (x: 0 at 7 .. 1 at 1); 1 = linear
     double r58 = 150.0, r64 = 1.5e3;   // the ratio bias ladder's ends (with all buttons in, only these two remain)
-    double c22 = 0.22e-6, r54 = 440.0, r55 = 21.0e3, r56 = 5.0e6, r57 = 270.0e3, rGate = 4.4e6, tauGate = 1.1;
+    double c22 = 0.22e-6, r54 = 440.0, r55 = 12.8e3, r56 = 5.0e6, r57 = 270.0e3, rGate = 4.4e6, tauGate = 1.1;
     double cCouple = 6.8e-6, r52 = 47.0e3, c21 = 100.0e-6;
     // the two rectifier halves don't match on a real unit. Moore's Blackface (more IMD in the normal modes, 50 Hz
     // THD and H2 at 1 kHz) points to a DC difference between the anodes: the aged coupling electrolytics C19/C20
     // leak into R52/R53 (4 uA through 47k is 0.19 V) and the diodes' forward voltages differ. anodeOffset is the
     // difference (V); offsetShare the part of it that raises Q8's anode, the rest lowering Q10's: set so every
     // ratio's threshold stays where the matched circuit had it (Tools/1176/NOTES.md)
-    double anodeOffset = 0.20, offsetShare = 0.18;
+    double anodeOffset = 0.09, offsetShare = 0.18;
     // with the halves unequal the weaker one charges C22 less on its peaks, so the attack would start ~15 %
     // slower: R54 (440, 470 nominal) and the ATTACK pot (21k, 25k nominal; carbon, +/-20 %) are re-centred to
     // keep the attack as it was (within 0.1-0.2 dB through the first 5 ms at every setting)
