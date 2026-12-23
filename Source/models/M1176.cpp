@@ -4,6 +4,11 @@
 #include <cstdint>
 #include <algorithm>
 #include <cmath>
+#ifdef CC_TUNE_ENV
+ #include <cstdio>
+ #include <cstdlib>
+ #include <string>
+#endif
 
 namespace cc
 {
@@ -102,7 +107,57 @@ namespace m1176
     double releaseSeconds (double knob) noexcept { return 0.05 + 1.05 * (7.0 - std::clamp (knob, 1.0, 7.0)) / 6.0; }
 } // namespace m1176
 
-M1176::M1176() { calibrate(); }
+#ifdef CC_TUNE_ENV
+// experiments only (never in the plug-in): CC76="g8=9.7,g10=8.3,..." overrides the tuning at construction
+namespace
+{
+    void envTuning (M1176Tuning& t)
+    {
+        const char* e = std::getenv ("CC76");
+        if (e == nullptr) return;
+        struct F { const char* name; double* v; };
+        const F fields[] = {
+            { "kIn", &t.kIn }, { "rCell", &t.rCell }, { "beta", &t.beta }, { "vto", &t.vto }, { "smooth", &t.smooth },
+            { "kappa", &t.kappa }, { "sourceShare", &t.sourceShare }, { "gateShare", &t.gateShare },
+            { "preGain", &t.preGain }, { "preClip", &t.preClip },
+            { "tap0", &t.scTap[0] }, { "tap1", &t.scTap[1] }, { "tap2", &t.scTap[2] }, { "tap3", &t.scTap[3] }, { "tap4", &t.scTap[4] },
+            { "g8", &t.g8 }, { "g10", &t.g10 }, { "e8Lo", &t.e8Lo }, { "e8Hi", &t.e8Hi }, { "e10Lo", &t.e10Lo }, { "e10Hi", &t.e10Hi },
+            { "relTaper", &t.relTaper }, { "r58", &t.r58 }, { "r64", &t.r64 }, { "c22", &t.c22 }, { "r54", &t.r54 }, { "r55", &t.r55 }, { "r56", &t.r56 }, { "r57", &t.r57 }, { "rGate", &t.rGate },
+            { "tauGate", &t.tauGate }, { "cCouple", &t.cCouple }, { "r52", &t.r52 }, { "c21", &t.c21 },
+            { "anodeOffset", &t.anodeOffset }, { "offsetShare", &t.offsetShare },
+            { "gateLpHz", &t.gateLpHz }, { "diodeIs", &t.diodeIs }, { "diodeN", &t.diodeN },
+            { "lineGain", &t.lineGain }, { "lineClip", &t.lineClip }, { "lineH2", &t.lineH2 },
+            { "inSat", &t.inSat }, { "inHystV", &t.inHystV }, { "outSat", &t.outSat }, { "outHystV", &t.outHystV }, { "hystW", &t.hystW } };
+        std::string s (e);
+        size_t pos = 0;
+        while (pos < s.size())
+        {
+            size_t end = s.find (',', pos);
+            if (end == std::string::npos) end = s.size();
+            const std::string kv = s.substr (pos, end - pos);
+            const size_t eq = kv.find ('=');
+            if (eq != std::string::npos)
+            {
+                const std::string k = kv.substr (0, eq);
+                const double v = std::atof (kv.c_str() + eq + 1);
+                bool found = false;
+                for (const auto& f : fields) if (k == f.name) { *f.v = v; found = true; }
+                if (k == "subSteps") { t.subSteps = (int) v; found = true; }
+                if (! found) std::fprintf (stderr, "CC76: unknown field %s\n", k.c_str());
+            }
+            pos = end + 1;
+        }
+    }
+} // namespace
+#endif
+
+M1176::M1176()
+{
+   #ifdef CC_TUNE_ENV
+    envTuning (tune);
+   #endif
+    calibrate();
+}
 
 void M1176::setTuning (const M1176Tuning& t)
 {
@@ -180,12 +235,12 @@ M1176::Bias M1176::solveBias (double pos, bool allIn) const noexcept
     res (0, -1, 3.9e3);                // R60
     res (0, 1, 2.0e3 * (1.0 - pos));   // R59 above the wiper
     res (1, -1, 2.0e3 * pos);          // R59 below
-    res (1, 2, 150.0);                 // R58
+    res (1, 2, tune.r58);              // R58
     const double sh = 1.0e-3;
     res (2, 3, allIn ? sh : 470.0);    // R61
     res (3, 4, allIn ? sh : 560.0);    // R62
     res (4, 5, allIn ? sh : 1.5e3);    // R63
-    res (5, -2, 1.5e3);                // R64
+    res (5, -2, tune.r64);             // R64
     // invert G (Gauss-Jordan): node voltages and the source resistance at each node
     double A[N][2 * N] = {};
     for (int r = 0; r < N; ++r) { for (int c = 0; c < N; ++c) A[r][c] = G[r][c]; A[r][N + r] = 1.0; }
@@ -443,7 +498,7 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
         const auto& b = src.ratio == 4 ? biasAll : bias;
         k[c].rAtt = tune.r54 + tune.r55 * (7.0 - src.attack) / 6.0;
         k[c].v0 = sD * std::log (sD / (k[c].rAtt * tune.diodeIs));
-        const double rRel = tune.r57 + tune.r56 * (7.0 - src.release) / 6.0;
+        const double rRel = tune.r57 + tune.r56 * std::pow ((7.0 - src.release) / 6.0, tune.relTaper);
         k[c].gRel = 1.0 / rRel;
         const auto& bf = src.ratioFrom == 4 ? biasAll : bias;   // the buttons it glides from
         k[c].w1 = b.w;
@@ -570,6 +625,8 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
     // 2) the unit, kHalf - 1 samples behind the newest input: the cell and amplifiers per sample, and between
     //    samples the sidechain, rectifier and C22 from the band-limited signal
     const double h = dt / steps, cdt = h / tune.cCouple, gR = 1.0 / tune.r52;
+    // the anodes' DC difference: Q8's side raised by dOff1, Q10's lowered by dOff
+    const double dOff1 = tune.offsetShare * tune.anodeOffset, dOff = tune.anodeOffset - dOff1;
     const double keyScale = tune.kIn * tune.preGain;
     const double mixStep = 1.0 / (0.02 * rate), gateK = 1.0 - std::exp (-dt / 0.005);
     const double gainConstDb = 20.0 * std::log10 (tune.kIn * tune.preGain * tune.lineGain);
@@ -683,7 +740,7 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
                 // the transistors' swing limits only lower an anode, so the unlimited outputs bound it: a
                 // rectifier that can't reach conduction this sub-step needs no more than the coupling caps' view
                 const double vNode = link ? ch[0].v66 : s.v66;
-                live[c] = ! k[c].off && (s.p21 + std::max (l8 - s.q20, l10 - s.q19) - vNode - k[c].v0) > -30.0 * sD;
+                live[c] = ! k[c].off && (s.p21 + std::max (l8 - s.q20 + dOff1, l10 - s.q19 - dOff) - vNode - k[c].v0) > -30.0 * sD;
                 if (live[c])
                 {
                     e8s[c] = softClamp (l8, tune.e8Lo, tune.e8Hi, 0.4);
@@ -694,8 +751,8 @@ void M1176::process (float* const* io, const float* const* key, int numCh, int n
                     e8s[c] = std::clamp (l8, tune.e8Lo, tune.e8Hi);
                     e10s[c] = std::clamp (l10, tune.e10Lo, tune.e10Hi);
                 }
-                s.va1 = s.p21 + e8s[c] - s.q20;
-                s.va2 = s.p21 + e10s[c] - s.q19;
+                s.va1 = s.p21 + e8s[c] - s.q20 + dOff1;
+                s.va2 = s.p21 + e10s[c] - s.q19 - dOff;
             }
             auto after = [&] (int c, double v, double iD)
             {

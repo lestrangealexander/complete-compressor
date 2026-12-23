@@ -6,3 +6,4 @@ __pycache__/
 Tools/sim/vt_core.so
 .DS_Store
 Tools/fit/*.json.tmp
+build_exp/
