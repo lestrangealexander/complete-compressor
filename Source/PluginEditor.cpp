@@ -899,11 +899,15 @@ public:
     juce::RangedAudioParameter* fThrParam = nullptr;
     juce::RangedAudioParameter* fTcParam = nullptr;
     juce::RangedAudioParameter* dcParam = nullptr;
-    std::unique_ptr<juce::SliderParameterAttachment> fInAtt, fThrAtt, fTcAtt, dcAtt;
+    std::unique_ptr<juce::SliderParameterAttachment> fInAtt, fThrAtt, fTcAtt;
 
     CompVu vu;
     RoundButton advButton { "ADV", true, 12.0f, 1.0f };
     AdvPanel adv;
+    // Attachments to the panel's sliders are declared after it, so that they are destroyed before it: an
+    // attachment unhooks itself from its slider when destroyed (the 670's DC THRESHOLD was declared before
+    // the panel, and closing the editor crashed the host).
+    std::unique_ptr<juce::SliderParameterAttachment> dcAtt;
     juce::DropShadower shadow { juce::DropShadow (col::ink.withAlpha (0.18f), 18, { 0, 6 }) };
 
     FaceKnob scHpf { "SC HPF", FaceKnob::Size::Small, false, { { 0.0f, "OFF" }, { 0.5f, "100" }, { 1.0f, "500" } } };

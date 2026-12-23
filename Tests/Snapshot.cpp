@@ -37,6 +37,7 @@ void click (juce::Component& c)
 
 int main (int argc, char** argv)
 {
+    std::setvbuf (stdout, nullptr, _IOLBF, 0);   // line by line, so the log survives a crash
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
     outDir.createDirectory();
@@ -292,6 +293,7 @@ int main (int argc, char** argv)
     check (ed->getWidth() == 1500 && ed->getHeight() == 990, "interface size 150 %");
     shoot ("cc_150.png", 5);
     ed.reset();
+    check (true, "editor closed");
 
     std::printf ("%s (%d failure%s)\n", failures == 0 ? "all good" : "PROBLEMS", failures, failures == 1 ? "" : "s");
     return failures == 0 ? 0 : 1;

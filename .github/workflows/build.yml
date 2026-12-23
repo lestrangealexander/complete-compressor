@@ -63,14 +63,23 @@ jobs:
 
       # Drives the editor the way a user would (type-in values, saving and loading presets) on a real Mac.
       # Built separately (native arch only), after packaging, so the shipped plug-ins are untouched.
+      # A failed check or a tool that won't build is reported but doesn't hold the build back; a crash does
+      # (it opens and closes the editor as a host does, and v1.0 shipped with a crash on close hidden here).
       - name: Editor checks (snapshot)
-        continue-on-error: true
         run: |
           set -o pipefail
-          cmake -B build-snap -DCMAKE_BUILD_TYPE=Release -DCC_BUILD_TOOLS=ON -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
-                -DCC_JUCE_PATH="$PWD/build/_deps/juce-src" > snapshot-configure.log 2>&1
-          cmake --build build-snap --target CCSnapshot -j 4 2>&1 | tee snapshot-build.log | tail -5
-          "build-snap/CCSnapshot_artefacts/Release/CCSnapshot" "$PWD/snap" 2>&1 | tee mac-snapshot.log
+          if ! cmake -B build-snap -DCMAKE_BUILD_TYPE=Release -DCC_BUILD_TOOLS=ON -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
+                -DCC_JUCE_PATH="$PWD/build/_deps/juce-src" > snapshot-configure.log 2>&1 \
+             || ! cmake --build build-snap --target CCSnapshot -j 4 > snapshot-build.log 2>&1; then
+            tail -20 snapshot-build.log; echo "::warning::the editor checks could not be built"; exit 0
+          fi
+          set +e
+          "build-snap/CCSnapshot_artefacts/Release/CCSnapshot" "$PWD/snap" > mac-snapshot.log 2>&1
+          rc=$?
+          cat mac-snapshot.log
+          if [ $rc -ge 128 ]; then echo "::error::the editor checks crashed (exit $rc)"; exit 1; fi
+          [ $rc -eq 0 ] || echo "::warning::the editor checks reported failures (exit $rc)"
+          exit 0
 
       - name: Collect
         if: always()
