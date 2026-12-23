@@ -69,7 +69,7 @@ struct M1176Tuning
     double g8 = 9.10, g10 = 9.10, e8Lo = -13.8, e8Hi = 15.2, e10Lo = -16.2, e10Hi = 12.8;
     double relTaper = 1.0;             // RELEASE pot law: the share of R56 in circuit is x^relTaper (x: 0 at 7 .. 1 at 1); 1 = linear
     double r58 = 150.0, r64 = 1.5e3;   // the ratio bias ladder's ends (with all buttons in, only these two remain)
-    double c22 = 0.22e-6, r54 = 440.0, r55 = 12.8e3, r56 = 5.0e6, r57 = 270.0e3, rGate = 4.4e6, tauGate = 1.1;
+    double c22 = 0.22e-6, r54 = 470.0, r55 = 25.0e3, r56 = 5.0e6, r57 = 270.0e3, rGate = 4.4e6, tauGate = 1.1;
     double cCouple = 6.8e-6, r52 = 47.0e3, c21 = 100.0e-6;
     // the two rectifier halves don't match on a real unit. Moore's Blackface (more IMD in the normal modes, 50 Hz
     // THD and H2 at 1 kHz) points to a DC difference between the anodes: the aged coupling electrolytics C19/C20
@@ -77,9 +77,8 @@ struct M1176Tuning
     // difference (V); offsetShare the part of it that raises Q8's anode, the rest lowering Q10's: set so every
     // ratio's threshold stays where the matched circuit had it (Tools/1176/NOTES.md)
     double anodeOffset = 0.09, offsetShare = 0.18;
-    // with the halves unequal the weaker one charges C22 less on its peaks, so the attack would start ~15 %
-    // slower: R54 (440, 470 nominal) and the ATTACK pot (21k, 25k nominal; carbon, +/-20 %) are re-centred to
-    // keep the attack as it was (within 0.1-0.2 dB through the first 5 ms at every setting)
+    // ATTACK: R54 and the 25k pot at their schematic values (UADx's attack at 1 and 3 matches them within
+    // about 1 ms; NOTES.md)
     // numerics, not circuit: the sidechain, rectifier and C22 run in this many steps per model sample, from a
     // band-limited reconstruction of the signal between samples (the diodes' sharp turn-on would otherwise
     // fold back into the audio band), and the gate's view of C22 is smoothed above the range that can mix
