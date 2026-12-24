@@ -5,7 +5,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal binary")
 endif()
 
-project(CompleteCompressor VERSION 1.3.1 LANGUAGES C CXX)
+project(CompleteCompressor VERSION 1.3.2 LANGUAGES C CXX)
 add_compile_definitions(CC_VERSION_STRING="${PROJECT_VERSION}")
 
 set(CMAKE_CXX_STANDARD 20)

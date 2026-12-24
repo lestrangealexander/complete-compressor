@@ -6,11 +6,18 @@ TG12413 Zener Limiter), 33609 (Neve, the original "metal knob" unit) and CLEAN. 
 its real circuit stage by stage, is oversampled with linear-phase filters at a constant latency, and is
 tuned to measurements and published figures of the hardware.
 
-**Status: v1.3.1, test build.** All six units and CLEAN are built, on the new faceplate (below). The LA2A is
+**Status: v1.3.2, test build.** All six units and CLEAN are built, on the new faceplate (below). The LA2A is
 fitted to recordings of a real Teletronix LA-2A (the SignalTrain data set, below); its vintage voice is the
 default and the reissue voice is on the faceplate. The 1176 is derived from UREI's Rev D schematic, checked
 stage by stage against a circuit simulation and tuned to published measurements of a vintage Blackface. The
 670 and the 33609 are calibrated to Fairchild's and Neve's own published curves and specifications (below).
+
+**Known in v1.3.2:** the aliasing figures below were measured with tones at 5, 10 and 15 kHz. A sweep of 30
+tones from 1 to 19.5 kHz finds worse cases at other frequencies: the LA2A (sidebands about 24 Hz from a 1 kHz
+tone: its opto drive is updated at a lower rate without filtering) to -75 dB at ECO and STD and -90 at HQ; the
+LA3A to -67 / -79 / -86; the 33609 to -83 at ECO and -100 at HQ (its limiter's peak detector, -84 at STD on some
+tones); the 1176 to -81 at ECO; the 670 to -98 at STD. The TG and CLEAN meet every bar across the sweep. v1.3.3
+fixes them and checks against the sweep.
 
 Since v1.2 the 1176 and the LA2A reach heavy compression as the hardware does: with the 1176's INPUT fully
 up, 4:1 starts compressing (1 dB) at −32 dBu, UREI's figure (it was −10); the LA2A's PEAK REDUCTION fully
@@ -102,6 +109,15 @@ and the 33609/J technical handbook; the controls from the unit. Everything in th
   its +8 setting; attack 2.2 ms FAST and 4.2 ms slow (Neve: 2 and 4 ms ±1); distortion 0.001 % with both sections
   out at +9 dBu, 0.07 % compressing 6:1 with full make-up, 0.43 % limiting a +22 dBu input (Neve's maxima:
   0.075, 0.2 and 0.45 %); flat within 0.05 dB 20 Hz to 20 kHz. Tools/33609/NOTES.md has the sources.
+- **The limiter's THRESHOLD goes lower than the unit's (v1.3.2)**, down to −14 dBu instead of +4. On the unit it
+  sits 24 dB above the compressor's lowest and listens after the compressor and GAIN, so behind a compressor
+  working hard it hardly limits at all. From +4 up it is the unit, bit for bit; below +4 it is the same
+  circuit with the threshold detector's reference lowered. On programme the limiter alone takes about 20 dB at
+  −14 (6 dB at +4), and it now adds reduction behind a compressor at −20 dBu 6:1. It stops at −14 because
+  from −16 the circuit's own loop overshoots and hunts on the 800 ms and A1 / A2 recoveries: on a quiet signal
+  the bridge takes more reduction per control volt than the detector's drive was built for. Auto gain can make
+  up as much as 34 dB of reduction (it stopped at 24 before v1.3.2), which the limiter down there with GAIN up
+  can take.
 
 Left out on both: noise and hum, and phase. Each unit is one channel per side of the plugin, as the hardware is.
 
@@ -282,11 +298,12 @@ unit's other controls below them.
 |---|---|
 | BYPASS · DELTA · EXT KEY | latency-matched, click-free bypass; DELTA plays only what the processing changes; EXT KEY makes the detector listen to the host's sidechain input (faint when the host sends none) |
 | STEREO on M/S | mid and side each get their own controls and detector; since v1.3.1 their auto-gain makeup is applied to mid and side before the signal goes back to left and right (v1.3.0 applied the side's to the right channel and the mid's to the left) |
+| AG on DUAL or M/S | since v1.3.2 auto gain keeps the overall level the same, but not the balance between the two: it makes up both channels by one amount, the loss of the two together weighted by their level. So turning the side up or down with AG on moves it against the mid just as it does with AG off (v1.3.1 made up each channel on its own, which undid the move) |
 | CH 1 / CH 2 (MID / SIDE, LAT / VERT) | in the top bar while STEREO is on DUAL or M/S: whose controls are shown. The meter's second needle shows the other channel |
 | OS | playback quality: ECO, STD (default) or HQ. The 1176, the TG, the 670 and the 33609 need about twice the LA2A's processing at each setting |
 | MENU · SAVE | presets; auto gain's RELEARN; the calibration (0 VU = −18 dBFS by default); the quality for offline renders (HQ by default); interface size. The version is shown at the top |
 | SLOT A / SLOT B | the two slots: A runs first, then B. Each keeps its own settings; B can be OFF |
-| 1176 · LA2A · LA3A · 670 · TG · 33609 · CLEAN | the unit in the slot shown (slot B also has OFF). Changing it crossfades with the level matched, so it neither clicks nor jumps |
+| 1176 · LA2A · LA3A · 670 · TG · 33609 · CLEAN | the unit in the slot shown (slot B also has OFF). Changing it crossfades with the level matched, so it neither clicks nor jumps. A new instance opens on the 1176 (since v1.3.2) |
 | STEREO | LINK: one detector for both channels. DUAL: independent channels. M/S: mid and side (the 670 calls them LAT/V) |
 | MIX | parallel compression; 0 % is a bit-exact copy of the input |
 | AG | auto gain: learns over a few seconds of playback how much level the processing takes away, then holds it (hover over it to see what it holds). It keeps its value with the session and with presets. With AG on, the LA2A's, the LA3A's and the 33609's GAIN no longer change the level (their arcs turn yellow): they set how hard the amplifier is driven. After any change it holds the level at once by following the measured loss, until its new value is learned. It never makes up more than 40 dB in all, and a guard keeps the output within 12 dB of the dry signal plus its make-up |
@@ -297,7 +314,7 @@ unit's other controls below them.
 | 1176 | INPUT (the big knob, marked in dB of attenuation, ∞ to 0), ATTACK (OFF at the end of its travel, then 1 slowest to 7 fastest) and RELEASE (1 to 7) with their nominal times, RATIO 4, 8, 12, 20 or ALL (every button in) |
 | TG | INPUT (the big knob, 21 steps; it drives the limiter, there is no threshold), ATTACK and RELEASE in the chosen mode's times (a dot marks EMI's original release positions), MODE (COMP 1, COMP 2, LIMIT), DRIVE ONLY (the unit's THD switch: the limiter off, the circuit's distortion driven by INPUT) and INPUT GAIN (LOW, or HIGH for 6 dB more drive) |
 | 670 | INPUT GAIN (the big knob, 1 dB steps, −10 dB is unity), THRESHOLD 0 (no limiting) to 10 (Fairchild's factory curve), TIME CONSTANT 1 to 6 with its attack and release. The DC THRESHOLD stays at FACTORY |
-| 33609 | GAIN MAKE-UP (the big knob, 0 to 20 dB); COMPRESS: THRESHOLD (−20 to +10 dBu), RATIO (1.5 to 6), RECOVERY (100 ms to 1.5 s, or A1 / A2), IN; LIMIT: FAST (2 ms attack, otherwise 4 ms), LIMITER (in), THRESHOLD (+4 to +15 dBu), RECOVERY (50 to 800 ms, or A1 / A2). Every control per channel and stepped as on the unit |
+| 33609 | GAIN MAKE-UP (the big knob, 0 to 20 dB); COMPRESS: THRESHOLD (−20 to +10 dBu), RATIO (1.5 to 6), RECOVERY (100 ms to 1.5 s, or A1 / A2), IN; LIMIT: FAST (2 ms attack, otherwise 4 ms), LIMITER (in), THRESHOLD (−14 to +15 dBu; the unit's lowest is +4), RECOVERY (50 to 800 ms, or A1 / A2). Every control per channel and stepped as on the unit |
 | CLEAN | INPUT (the big knob, ±12 dB); DYNAMICS: THRESHOLD, RATIO, ATTACK, RELEASE; SHAPE: KNEE, PEAK / RMS (above; the look-ahead is fixed at 5 ms) |
 
 Double-click a control to type a value; Alt/Option-click returns it to its default. The latency is

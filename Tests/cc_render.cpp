@@ -10,7 +10,7 @@
 //       tg: intg (1..21)  outtg (-10..10 dB)  atttg (1..11)  reltg (1..21)  modetg (0 COMP 1, 1 COMP 2, 2 LIMIT)
 //           thdtg (0/1)  hightg (0 LOW, 1 HIGH)
 //       670: in670 (1..21)  thr670 (0..10)  tc670 (1..6)  dc670 (0..10)
-//       33609: lthr (1..23)  lrec (1..6)  lfast  lim  cthr (1..16)  ratio (1..5)  crec (1..6)  gain (0..10)  comp
+//       33609: lthr (-35..23: -14 .. +15 dBu)  lrec (1..6)  lfast  lim  cthr (1..16)  ratio (1..5)  crec (1..6)  gain (0..10)  comp
 //       clean: cin (dB)  cthrd (dBFS)  cratio  catt (ms)  crel (ms)  cknee (dB)  cdet (0 PEAK, 1 RMS)
 //       quality=0|1|2  render=0|1  mix out ag delta bypass stereo=0|1|2  schpf  extkey  cal  block
 //       aghold=<dB>  (start auto gain locked at this residual)   gainsched=<sec>:<key>=<value> (change mid-file)

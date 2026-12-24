@@ -106,6 +106,7 @@ private:
     double guardEnvDry = 0.0, guardEnvOut = 0.0, guardGain = 1.0, guardRel = 0.0, guardRec = 0.0;
     float lastFromVolts = 0.0f, lastStaticDb[2] = { 1.0e9f, 1.0e9f }, lastStaticGain[2] = { 1.0f, 1.0f }, lastOutDb = 1.0e9f, lastOutGain = 1.0f;
     float lastTotalDb[2] = { 1.0e9f, 1.0e9f }, lastTotalGain[2] = { 1.0f, 1.0f };
+    double chanPower[2] {};   // each channel's mean square going into the slots, over about 3 s
     /** The make-up's ceiling, reached smoothly (a 2 dB knee): a level control turned down into it bends the
         make-up over instead of breaking it, so the fade doesn't click. Exact to 0.01 dB 10 dB below. */
     static float softCeiling (float db) noexcept

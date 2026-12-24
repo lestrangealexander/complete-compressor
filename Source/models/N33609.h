@@ -31,7 +31,8 @@ namespace n33609
     /** ModelParams indices. */
     enum Param : int
     {
-        LimThreshold = 0,    // limiter THRESHOLD position, 1..23 (+4 .. +15 dBu in 0.5 dB steps)
+        LimThreshold = 0,    // limiter THRESHOLD position, kLimThresholdMin..23: -14 .. +15 dBu in 0.5 dB steps
+                             // (the unit's switch is 1..23, +4 .. +15; below +4 is the plug-in's extension)
         LimRecovery = 1,     // limiter RECOVERY position, 1..6 (50, 100, 200, 800 ms, A1, A2)
         LimFast = 2,         // limiter ATTACK: 0 = slow (4 ms), 1 = fast (2 ms)
         LimIn = 3,           // limiter IN
@@ -44,6 +45,12 @@ namespace n33609
     };
 
     inline constexpr int kLimThresholdSteps = 23, kCompThresholdSteps = 16, kRatioSteps = 5, kRecoverySteps = 6, kGainSteps = 11;
+    /** The limiter THRESHOLD's lowest position: -14 dBu (the plug-in's extension; the unit's lowest is +4 dBu,
+        position 1, 24 dB above the compressor's lowest, and its limiter listens after the compressor and GAIN,
+        so behind a compressor working hard it hardly limits at all). -14 is as low as the circuit's own loop
+        stays steady: from -16 dBu, with the slower recoveries, the bridge takes more reduction per control volt
+        from a quiet signal than the detector's drive was built for, and it overshoots and hunts. */
+    inline constexpr int kLimThresholdMin = -35;
     inline constexpr float kRatio[kRatioSteps] = { 1.5f, 2.0f, 3.0f, 4.0f, 6.0f };
     /** What each RATIO position does (Neve's test: 10 dB more input above the threshold gives 6.5, 5, 3.5, 2.5 and
         1.5 dB more output): the network's own slopes, a little steeper than the panel's numbers at the top. */
@@ -54,7 +61,7 @@ namespace n33609
     inline constexpr float kLimAutoMs[2][2] = { { 40.0f, 1500.0f }, { 150.0f, 3000.0f } };
     inline constexpr float kCompAutoMs[2][2] = { { 40.0f, 800.0f }, { 150.0f, 1500.0f } };
 
-    inline float limThresholdDbu (int pos) noexcept { return 4.0f + 0.5f * (float) (std::clamp (pos, 1, kLimThresholdSteps) - 1); }
+    inline float limThresholdDbu (int pos) noexcept { return 4.0f + 0.5f * (float) (std::clamp (pos, kLimThresholdMin, kLimThresholdSteps) - 1); }
     inline float compThresholdDbu (int pos) noexcept { return -20.0f + 2.0f * (float) (std::clamp (pos, 1, kCompThresholdSteps) - 1); }
 
     inline ModelParams defaults()

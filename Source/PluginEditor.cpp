@@ -261,8 +261,9 @@ public:
         addButton (nLim, kM + 8.0f, kR1 - 20.0f, 120.0f, 40.0f, { ModelId::N33609 }, "lim", true);
         nLim.setTooltip ("LIMITER IN: the limiter's sidechain on (it hears the amplifier's output, after the make-up)");
         addKnob (nLthr, 430.0f, kR2, { ModelId::N33609 }, "lthr", true,
-                 "Limiter THRESHOLD: the level it holds the output to, +4 to +15 dBu (Neve's calibration: a +20 dBu input "
-                 "comes out at this level). Double-click to type");
+                 "Limiter THRESHOLD: the level it holds the output to, -14 to +15 dBu (Neve's calibration: a +20 dBu input "
+                 "comes out at this level). The unit's switch runs +4 to +15; below that is the plug-in's, so the limiter "
+                 "can still work behind a compressor working hard. Double-click to type");
         addKnob (nLrec, 570.0f, kR2, { ModelId::N33609 }, "lrec", true,
                  "Limiter RECOVERY: 50, 100, 200 or 800 ms; A1 and A2 recover fast from short peaks (from 40 and 150 ms) "
                  "and slowly from sustained limiting (to 1.5 and 3 s). Double-click to type");
@@ -581,7 +582,7 @@ public:
     FaceKnob nCrec { "RECOVERY", Kind::Small, false, marks ({ { 0.0f, "100" }, { 1.0f, "A2" } }), 6 };
     RoundButton nComp { "IN", true, 13.0f, 1.2f };
     OutlinePill nFast { "FAST", 13.0f, 2.0f, 3.0f }, nLim { "LIMITER", 13.0f, 2.0f, 3.0f };
-    FaceKnob nLthr { "THRESHOLD", Kind::Small, false, marks ({ { 0.0f, "+4" }, { 1.0f, "+15" } }) };
+    FaceKnob nLthr { "THRESHOLD", Kind::Small, false, marks ({ { 0.0f, "\xe2\x88\x92" "14" }, { 1.0f, "+15" } }) };
     FaceKnob nLrec { "RECOVERY", Kind::Small, false, marks ({ { 0.0f, "50" }, { 1.0f, "A2" } }), 6 };
 
     FaceKnob cIn { "INPUT", Kind::Big, true, marks ({ { 0.0f, "\xe2\x88\x92" "12" }, { 0.5f, "0" }, { 1.0f, "+12" } }) };

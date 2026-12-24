@@ -18,6 +18,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RENDER = os.path.join(ROOT, 'build_cli', 'cc_render')
 TMP = tempfile.mkdtemp(prefix='cc_checks_')
+import atexit, shutil
+atexit.register(shutil.rmtree, TMP, True)   # each render's files run to tens of MB: leave nothing behind
 
 
 def render(x, fs, **kw):
@@ -416,6 +418,7 @@ def _ag76_one(job):
     args = [RENDER, src, dst] + [f'{k}={v}' for k, v in dict(in76=inp + D76, out76=outp, ratio76=ratio, att76=att, rel76=5, ag=1, **M76).items()]
     out = subprocess.run(args, capture_output=True, text=True, check=True).stdout
     y, _ = sf.read(dst, dtype='float64')
+    shutil.rmtree(d, True)
     return (meter.integrated_loudness(y[start:]) - meter.integrated_loudness(x[start:]),
             float(out.split('gr_last ')[1].split()[0]), ' ag_locked 1' in out)
 
@@ -1122,7 +1125,8 @@ def thdnv():
 def aliasnv():
     print('alias (33609): worst non-harmonic component re the tone; compressing and limiting')
     return _alias_of(N3, ((0, dict(comp=1, lim=0, cthr=6, ratio=4)), (8, dict(comp=0, lim=1, lthr=9, lfast=1)),
-                          (6, dict(comp=1, lim=1, cthr=8, ratio=5, gain=6, lthr=13))), '')
+                          (6, dict(comp=1, lim=1, cthr=8, ratio=5, gain=6, lthr=13)),
+                          (-6, dict(comp=0, lim=1, lthr=-35, lfast=1))), '')   # -14 dBu, below the unit's lowest
 
 
 def clicksnv():
@@ -1130,12 +1134,16 @@ def clicksnv():
     return _clicks_of(N3, (('COMPRESS out', 'comp=0'), ('LIMIT in', 'lim=1'), ('GAIN 0 -> 20', 'gain=10'), ('RATIO 2 -> 6', 'ratio=5'),
                            ('THRESHOLD -2 -> -20', 'cthr=1'), ('RECOVERY A1 -> 100', 'crec=1'), ('slot A 33609 -> 670', 'a=670'),
                            ('quality STD -> HQ', 'quality=2'), ('STEREO LINK -> DUAL', 'stereo=1'), ('SC HPF off -> 200 Hz', 'schpf=200'),
-                           ('AG off', 'ag=0')), {})
+                           ('AG off', 'ag=0')), {}) \
+        & _clicks_of(N3, (('LIMIT THRESHOLD -4 -> -14 dBu (below the unit\'s +4)', 'lthr=-35'),), dict(lim=1, lthr=-15))
+    # (a jump into 13 dB or more of limiting at once makes the limiter attack as on a transient, a step of gain at
+    # each peak, in the unit's range too: +15 -> +4 dBu into 13 dB, 4.2x)
 
 
 def autogainnv():
     print('auto gain (33609): integrated loudness after it settles, against the bypassed signal (bar 0.2 dB)')
     grid = [dict(comp=1, lim=l, cthr=t, ratio=r, gain=g) for l in (0, 1) for t in (4, 10) for r in (2, 5) for g in (0, 6)]
+    grid += [dict(comp=0, lim=1, lthr=-35), dict(comp=1, lim=1, cthr=1, ratio=5, gain=6, lthr=-35)]   # v1.3.2's extension
     return _autogain_of(N3, grid)
 
 
@@ -1242,7 +1250,39 @@ def cpucl():
     return _cpu_of(['a=clean', 'cthrd=-30'])
 
 
-CHECKS = {'latency': latency, 'null': null, 'alias': alias, 'thd': thd, 'clicks': clicks, 'autogain': autogain,
+def agbalance():
+    """DUAL and M/S with AG on: auto gain keeps the overall level, not the balance. Turning one channel's (or the
+    side's) level control up 10 dB moves it against the other by as much as it does with AG off (v1.3.1 made up
+    each channel on its own, which undid the move). CLEAN with AG on makes up its own reduction, so its INPUT
+    is then a level control: turned up 10 dB, that channel comes up 10 dB against the other."""
+    print('auto gain on DUAL and M/S: one channel turned up 10 dB moves the balance as with AG off; CLEAN\'s INPUT 10 dB (bar 0.5 dB)')
+    fs = 48000
+    t = np.arange(fs * 8) / fs
+    def tone(y, f):
+        seg = y[fs * 5:fs * 8]; w = np.hanning(len(seg)); S = np.abs(np.fft.rfft(seg * w)); fr = np.fft.rfftfreq(len(seg), 1 / fs)
+        return 20 * np.log10(S[np.abs(fr - f) < 5].max() * 2 / w.sum() + 1e-12)
+    ok = True
+    for stereo, name in ((2, 'M/S'), (1, 'DUAL')):
+        a_, b_ = 0.1 * np.sin(2 * np.pi * 1000 * t), 0.05 * np.sin(2 * np.pi * 3000 * t)
+        x = np.stack([a_ + b_, a_ - b_], 1) if stereo == 2 else np.stack([a_, 2 * b_], 1)
+        def levels(y):
+            if stereo == 2: return tone((y[:, 0] + y[:, 1]) / 2, 1000), tone((y[:, 0] - y[:, 1]) / 2, 3000)
+            return tone(y[:, 0], 1000), tone(y[:, 1], 3000)
+        for model, base, up in (('la2a', dict(gain=40, gain2=40, pr=30, pr2=30), dict(gain2=50)),
+                                ('1176', dict(in76=-30, in762=-30, out76=-20, out762=-20), dict(out762=-10)),
+                                ('clean', dict(cthrd=-30), dict(cin2=10))):
+            moved = []
+            for ag in (0, 1):
+                l0 = levels(render(x, fs, a=model, stereo=stereo, ag=ag, **base)[0])
+                l1 = levels(render(x, fs, a=model, stereo=stereo, ag=ag, **{**base, **up})[0])
+                moved.append((l1[1] - l1[0]) - (l0[1] - l0[0]))
+            want = 10.0 if model == 'clean' else moved[0]
+            ok &= check(f'{name} {model}', abs(moved[1] - want) <= 0.5,
+                        f'channel 2 against channel 1: AG off {moved[0]:+.1f} dB, AG on {moved[1]:+.1f} dB')
+    return ok
+
+
+CHECKS = {'agbalance': agbalance, 'latency': latency, 'null': null, 'alias': alias, 'thd': thd, 'clicks': clicks, 'autogain': autogain,
           'latency76': latency76, 'null76': null76, 'alias76': alias76, 'thd76': thd76, 'clicks76': clicks76,
           'autogain76': autogain76, 'cpu76': cpu76,
           'latency3a': latency3a, 'null3a': null3a, 'fr3a': fr3a, 'thd3a': thd3a, 'alias3a': alias3a,

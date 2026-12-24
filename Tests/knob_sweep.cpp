@@ -54,7 +54,7 @@ Range rangeOf (const std::string& m, const std::string& k)
     }
     if (m == "33609")
     {
-        if (k == "lthr") return { 1.0, 23.0 };
+        if (k == "lthr") return { -35.0, 23.0 };
         if (k == "cthr") return { 1.0, 16.0 };
         if (k == "ratio") return { 1.0, 5.0 };
         if (k == "lrec" || k == "crec") return { 1.0, 6.0 };

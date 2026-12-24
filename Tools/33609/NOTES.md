@@ -52,3 +52,22 @@ original highest (Vintage King, "The History Behind The Neve 33609"; listings of
 
 - Alias (44.1 / 48 kHz): ECO -94 / -92, STD -110 / -100, HQ -137 / -123 dB.
 - CPU, one stereo instance at 48 kHz with both sections working: about 19 % ECO, 25-30 % STD, 70 % HQ of one core.
+
+## The limiter's THRESHOLD below the unit's (v1.3.2, not hardware)
+The unit's lowest limiter threshold is +4 dBu (position 1), and its limiter listens after the compressor and
+GAIN, so behind a compressor working hard it hardly limits (on programme: limiter alone at +4 took 6.1 dB mean,
+9.3 dB 95th percentile; behind the compressor at -20 dBu 6:1 it added nothing). The plug-in extends the stepped
+control down to -14 dBu (positions -35..0, 0.5 dB a step): the same circuit with the threshold detector's
+reference lowered. Positions 1..23 are untouched (bit-identical to v1.3.1).
+
+Why -14 and not lower (1 kHz tone, 2 s, output re threshold and GR ripple, A1 / 800 ms / A2):
+- -14 dBu: within +0.1 dB from 2 to 26 dB over, ripple at most 1.1 dB, on every recovery.
+- -16 dBu: 2 dB over, 800 ms: output 10 dB under the threshold with 19 dB of ripple (it hunts); A1 7 dB.
+- -18 / -20 dBu: worse. At low signal the bridge takes more reduction per control volt than the detector's
+  DC amplifier was built for, so the loop overshoots. Scaling the detector's swing and gain with the
+  threshold (tried: (thr / +4 dBu)^0.75) steadies it but softens the limiting (+8.3 dB at 20 over at -20) and
+  takes less on programme at -20 than at -10, so it was dropped.
+
+On programme (mean / 95th percentile GR): limiter alone at -14: 20.0 / 25.2 dB; compressor -20 6:1 alone
+18.5 / 22.8, with the limiter at -14 20.0 / 25.2, and with GAIN +10 28.9 / 35.0. The larger control voltage
+drives the bridge, so the two don't add: the limiter takes over where it asks for more.

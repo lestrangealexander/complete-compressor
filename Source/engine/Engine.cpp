@@ -67,6 +67,7 @@ void Engine::reset()
     {
         compDelayA[c].fill (-slots[0].staticGainDb (c));
         lastStaticDb[c] = lastTotalDb[c] = 1.0e9f;
+        chanPower[c] = 0.0;
         msInCh[c] = msOutCh[c] = 0.0;
 
     }
@@ -260,6 +261,18 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
             }
         }
     }
+    // each channel's share of the level going in (mid and side in M/S), over about 3 s: DUAL and M/S weigh
+    // the channels' static gains by it, so auto gain keeps the overall level and the balance stays as set
+    if (numCh == 2)
+    {
+        const double k3 = 1.0 - std::exp (-(double) n / (3.0 * rate));
+        for (int c = 0; c < 2; ++c)
+        {
+            double e = 0.0;
+            for (int i = 0; i < n; ++i) e += (double) w[c][i] * w[c][i];
+            chanPower[c] += k3 * (e / std::max (1, n) - chanPower[c]);
+        }
+    }
     for (auto& s : slots) s.process (w, k[0] != nullptr ? k : nullptr, numCh, n);
     // in M/S the slots' channels are mid and side, and so are their static gains: every per-channel gain below
     // is applied to mid and side, and only then is the signal turned back into left and right
@@ -285,10 +298,35 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
             const float full = compDelayA[c].process (ca[i]) + cb[i];
             capped |= full > kMaxMakeupDb - 6.0f;
             staticDb[c][(size_t) i] = full;
+        }
+    }
+    // DUAL and M/S: one correction for both channels, the one that keeps their summed power, each weighted by
+    // its share of the level going in. Turning one channel's level up or down then moves the balance as asked
+    // (a near-silent side hardly moves the correction at all) while the overall level stays put. LINK: the
+    // channels' gains are the same anyway.
+    if (numCh == 2 && params.stereo != StereoMode::Link)
+    {
+        const double tot = chanPower[0] + chanPower[1];
+        const double w0 = tot > 1.0e-14 ? chanPower[0] / tot : 0.5, w1 = 1.0 - w0;
+        float last0 = 1.0e9f, last1 = 1.0e9f, common = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float f0 = staticDb[0][(size_t) i], f1 = staticDb[1][(size_t) i];
+            if (f0 != last0 || f1 != last1)
+            {
+                last0 = f0; last1 = f1;
+                common = f0 == f1 ? f0 : (float) (-10.0 * std::log10 (w0 * std::pow (10.0, -0.1 * f0) + w1 * std::pow (10.0, -0.1 * f1)));
+            }
+            staticDb[0][(size_t) i] = staticDb[1][(size_t) i] = common;
+        }
+    }
+    for (int c = 0; c < numCh; ++c)
+        for (int i = 0; i < n; ++i)
+        {
+            const float full = staticDb[c][(size_t) i];
             if (full != lastStaticDb[c]) { lastStaticDb[c] = full; lastStaticGain[c] = dbToGain (softCeiling (full)) * fromVolts; }
             agBuf[c][(size_t) i] = w[c][i] * lastStaticGain[c];
         }
-    }
     if (ms)
         for (int i = 0; i < n; ++i)
         {

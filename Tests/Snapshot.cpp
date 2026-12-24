@@ -113,6 +113,13 @@ int main (int argc, char** argv)
         return find<cc::ui::Segments> (*ed, [&] (cc::ui::Segments& sg) { return sg.isVisible() && sg.getLabel (0) == firstLabel; });
     };
 
+    // a new instance opens on the 1176
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 0, "a new instance starts on the 1176");
+    check (knobAt (180.0f, 310.0f) != nullptr && knobAt (180.0f, 310.0f)->getName() == "INPUT", "... with its INPUT as the big knob");
+    pump (60);
+    shoot ("cc_default.png", 0);    // no audio: the later checks read GR at fixed points of the test programme's beat
+    set (ParamIDs::modelA, 1.0f);   // the LA2A for what follows
+    pump (60);
     set (ParamIDs::slotParam (0, "la2a", "pr"), 70.0f);   // some gain reduction on the test programme
     check (ed->getWidth() == 1000 && ed->getHeight() == 784, "editor is 1000 x 784 at 100 %");
     check (proc.getLatencySamples() == cc::Engine::latencySamplesFor (48000.0), "latency reported to the host ("

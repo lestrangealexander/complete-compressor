@@ -161,7 +161,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
     AudioProcessorValueTreeState::ParameterLayout layout;
 
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::modelA, 1 }, "Slot A Model",
-                                                        StringArray { "1176", "LA2A", "LA3A", "670", "TG", "33609", "CLEAN" }, 1));
+                                                        StringArray { "1176", "LA2A", "LA3A", "670", "TG", "33609", "CLEAN" }, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::modelB, 1 }, "Slot B Model",
                                                         StringArray { "OFF", "1176", "LA2A", "LA3A", "670", "TG", "33609", "CLEAN" }, 0));
 
@@ -390,9 +390,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
                 return (db > 0.005f ? "+" : (db < -0.005f ? String::fromUTF8 ("\xe2\x88\x92") : String())) + num + (unit ? " dBu" : " dB");
             };
             layout.add (std::make_unique<AudioParameterInt> (
-                id ("lthr"), prefixN + "Limit Threshold" + suffix, 1, cc::n33609::kLimThresholdSteps, (int) d[cc::n33609::LimThreshold], AudioParameterIntAttributes()
+                id ("lthr"), prefixN + "Limit Threshold" + suffix, cc::n33609::kLimThresholdMin, cc::n33609::kLimThresholdSteps, (int) d[cc::n33609::LimThreshold], AudioParameterIntAttributes()
                     .withStringFromValueFunction ([dbText] (int v, int) { return dbText (cc::n33609::limThresholdDbu (v), true); })
-                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (1, cc::n33609::kLimThresholdSteps, 1 + (int) std::lround (2.0f * (cc::parseTypedValue (t, false, {}).value_or (12.0f) - 4.0f))); })));
+                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (cc::n33609::kLimThresholdMin, cc::n33609::kLimThresholdSteps, 1 + (int) std::lround (2.0f * (cc::parseTypedValue (t, false, {}).value_or (12.0f) - 4.0f))); })));
             layout.add (std::make_unique<AudioParameterInt> (
                 id ("lrec"), prefixN + "Limit Recovery" + suffix, 1, cc::n33609::kRecoverySteps, (int) d[cc::n33609::LimRecovery], AudioParameterIntAttributes()
                     .withStringFromValueFunction (recText (true)).withValueFromStringFunction (recParse (true))));

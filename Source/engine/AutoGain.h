@@ -13,7 +13,8 @@
 // (K-weighted powers over about 0.4 s, as loudness weighs them): turning a unit's compression or its drive into
 // clipping down or up holds the level at once instead of jumping for a second and a half. It is never let
 // more than 6 dB above what the last 50 ms say (after a big change the slower measure would lag, too loud),
-// and a unit turned right down (nothing measurable coming out) holds it. The residual never goes past +/-24 dB.
+// and a unit turned right down (nothing measurable coming out) holds it. The residual never goes past +/-34 dB
+// (v1.3.2; it was 24, which the 33609 with its limiter below +4 dBu and GAIN up can need more than).
 #pragma once
 
 #include "Dsp.h"
@@ -25,7 +26,7 @@ class AutoGain
 public:
     static constexpr double kBlockS = 0.1, kWarmUpS = 1.0, kStartAfterS = 1.6, kLockAfterS = 12.0;
     static constexpr int kMaxBlocks = 160;   // 400 ms blocks every 100 ms: more than the learning needs
-    static constexpr double kMaxResidualDb = 24.0;
+    static constexpr double kMaxResidualDb = 34.0;   // the engine stops learning past 34 dB in all (its 40 dB ceiling less 6)
     static constexpr double kLossSlowS = 0.4;     // power averaging behind the interim's loss measurement ...
     static constexpr double kLossFastS = 0.05;    // ... and behind its quick check
     static constexpr double kLossFastTolDb = 6.0; // the interim never more than this above the quick check
