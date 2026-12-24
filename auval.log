@@ -1,0 +1,1554 @@
+
+    AU Validation Tool
+    Version: 1.10.0 
+    Copyright 2003-2019, Apple Inc. All Rights Reserved.
+    Specify -h (-help) for command options
+
+--------------------------------------------------
+VALIDATING AUDIO UNIT: 'aufx' - 'CcMp' - 'SqAu'
+--------------------------------------------------
+Manufacturer String: Sound Aquarium
+AudioUnit Name: Complete Compressor
+Component Version: 1.3.3 (0x10303)
+
+* * PASS
+--------------------------------------------------
+TESTING OPEN TIMES:
+COLD:
+Time to open AudioUnit:         125.055 ms
+WARM:
+Time to open AudioUnit:         19.295  ms
+This AudioUnit is a version 2 implementation.
+FIRST TIME:
+Time for initialization:        0.428 ms
+
+* * PASS
+--------------------------------------------------
+VERIFYING DEFAULT SCOPE FORMATS:
+Input Scope Bus Configuration:
+ Default Bus Count:2
+    Bus Name: Input
+    Format Bus 0: AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+    Bus Name: Sidechain
+    Format Bus 1: AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+    Bus 0, Has Channel Layouts: 0x640001 0x650002 0x660002 0x670002 0x6A0002 
+    Default Layout (bus 0):
+	Tag=0x650002, Num Chan Descs=0
+    Bus 1, Has Channel Layouts: 0x640001 0x650002 0x660002 0x670002 0x6A0002 0x930000 
+    Default Layout (bus 1):
+	Tag=0x650002, Num Chan Descs=0
+
+Output Scope Bus Configuration:
+ Default Bus Count:1
+    Bus Name: Output
+    Default Format: AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+    Has Channel Layouts: 0x640001 0x650002 0x660002 0x670002 0x6A0002 
+    Default Layout:
+	Tag=0x650002, Num Chan Descs=0
+
+* * PASS
+--------------------------------------------------
+VERIFYING REQUIRED PROPERTIES:
+
+* * PASS
+--------------------------------------------------
+VERIFYING RECOMMENDED PROPERTIES:
+  VERIFYING PROPERTY: Latency
+    PASS
+  VERIFYING PROPERTY: Tail Time
+    PASS
+  VERIFYING PROPERTY: Bypass Effect
+    PASS
+
+* * PASS
+--------------------------------------------------
+VERIFYING OPTIONAL PROPERTIES:
+
+* * PASS
+--------------------------------------------------
+VERIFYING SPECIAL PROPERTIES:
+
+VERIFYING CUSTOM UI
+Cocoa Views Available: 1
+  JUCE_AUCocoaViewClass_bc2e4bb6e7819595
+    PASS
+
+HAS FACTORY PRESETS
+    ID:   0    Name: Default
+
+VERIFYING CLASS INFO
+    PASS
+
+TESTING HOST CALLBACKS
+    PASS
+
+* * PASS
+--------------------------------------------------
+PUBLISHED PARAMETER INFO:
+
+# # # 173 Global Scope Parameters:
+Parameter ID:108124
+Name: Mix
+Parameter Type: Generic
+Values: Minimum = 0 %, Default = 100 %, Maximum = 100 %
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:5869515
+Name: B Clean Input Ch 2
+Parameter Type: Generic
+Values: Minimum = −12.0 dB, Default = 0.0 dB, Maximum = +12.0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:5929334
+Name: B Clean Knee
+Parameter Type: Generic
+Values: Minimum = HARD, Default = 6 dB, Maximum = 12 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:18944500
+Name: B 33609 Limit Recovery Ch 2
+Parameter Type: Generic
+Values: Minimum = 50 ms, Default = A1, Maximum = A2
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:20895330
+Name: B 33609 Limit Threshold Ch 2
+Parameter Type: Generic
+Values: Minimum = −14 dBu, Default = +12 dBu, Maximum = +15 dBu
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:52701253
+Name: B TG Mode Ch 2
+Parameter Type: Indexed
+Values: Minimum = Comp 1, Default = Limit, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 3
+Value: 0,  String: Comp 1
+Value: 1,  String: Comp 2
+Value: 2,  String: Limit
+  -parameter PASS
+
+Parameter ID:95468472
+Name: Delta
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:109226990
+Name: SC HPF
+Parameter Type: Generic
+Values: Minimum = OFF, Default = OFF, Maximum = 500 Hz
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:174767169
+Name: B Clean Attack Ch 2
+Parameter Type: Generic
+Values: Minimum = 0.1 ms, Default = 10 ms, Maximum = 100 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:177090867
+Name: B Clean Detector Ch 2
+Parameter Type: Indexed
+Values: Minimum = Peak, Default = Peak, Maximum = RMS
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Peak
+Value: 1,  String: RMS
+  -parameter PASS
+
+Parameter ID:189901368
+Name: B Clean Ratio
+Parameter Type: Generic
+Values: Minimum = 1:1, Default = 4:1, Maximum = ∞:1
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:190012473
+Name: B Clean Release Ch 2
+Parameter Type: Generic
+Values: Minimum = 10 ms, Default = 200 ms, Maximum = 2 s
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:191954654
+Name: B Clean Threshold Ch 2
+Parameter Type: Generic
+Values: Minimum = −60.0 dBFS, Default = −18.0 dBFS, Maximum = 0.0 dBFS
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:198602885
+Name: B TG Attack Ch 2
+Parameter Type: Generic
+Values: Minimum = 1 · 5 ms, Default = 2 · 8 ms, Maximum = 11 · 100 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:211561970
+Name: B TG Output Ch 2
+Parameter Type: Generic
+Values: Minimum = −10 dB, Default = 0 dB, Maximum = +10 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:213848189
+Name: B TG Release Ch 2
+Parameter Type: Generic
+Values: Minimum = 1 · 10 ms, Default = 10 · 250 ms, Maximum = 21 · 2 s
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:215776916
+Name: B TG Drive Only (THD) Ch 2
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:240533886
+Name: B 33609 Limit Attack Fast Ch 2
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:264321024
+Name: A 33609 Compress In Ch 2
+Parameter Type: Boolean
+Values: Minimum = Off, Default = On, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:266791069
+Name: B LA2A Gain
+Parameter Type: Generic
+Values: Minimum = 0, Default = 30, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:266840766
+Name: A 33609 Compress Recovery Ch 2
+Parameter Type: Generic
+Values: Minimum = 100 ms, Default = A1, Maximum = A2
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:266983105
+Name: B LA2A Mode
+Parameter Type: Indexed
+Values: Minimum = Compress, Default = Compress, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Compress
+Value: 1,  String: Limit
+  -parameter PASS
+
+Parameter ID:267075155
+Name: B LA2A Peak Reduction Ch 2
+Parameter Type: Generic
+Values: Minimum = 0, Default = 45, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:268791596
+Name: A 33609 Compress Threshold Ch 2
+Parameter Type: Generic
+Values: Minimum = −20 dBu, Default = −2 dBu, Maximum = +10 dBu
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:337908858
+Name: A 1176 Input Ch 2
+Parameter Type: Generic
+Values: Minimum = ∞, Default = −26 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:338240772
+Name: A 1176 Distortion Trim (R86)
+Parameter Type: Generic
+Values: Minimum = 0 Ω, Default = NULL, Maximum = 100 Ω
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:365787248
+Name: A 33609 Gain Make-Up Ch 2
+Parameter Type: Generic
+Values: Minimum = 0 dB, Default = 0 dB, Maximum = +20 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:395116390
+Name: A TG Attack Ch 2
+Parameter Type: Generic
+Values: Minimum = 1 · 5 ms, Default = 2 · 8 ms, Maximum = 11 · 100 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:408075475
+Name: A TG Output Ch 2
+Parameter Type: Generic
+Values: Minimum = −10 dB, Default = 0 dB, Maximum = +10 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:410361694
+Name: A TG Release Ch 2
+Parameter Type: Generic
+Values: Minimum = 1 · 10 ms, Default = 10 · 250 ms, Maximum = 21 · 2 s
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:412290421
+Name: A TG Drive Only (THD) Ch 2
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:433492188
+Name: A 1176 Ratio Ch 2
+Parameter Type: Indexed
+Values: Minimum = 4:1, Default = 4:1, Maximum = All
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 5
+Value: 0,  String: 4:1
+Value: 1,  String: 8:1
+Value: 2,  String: 12:1
+Value: 3,  String: 20:1
+Value: 4,  String: All
+  -parameter PASS
+
+Parameter ID:449436557
+Name: A 33609 Compress In
+Parameter Type: Boolean
+Values: Minimum = Off, Default = On, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:449439179
+Name: A 33609 Compress Recovery
+Parameter Type: Generic
+Values: Minimum = 100 ms, Default = A1, Maximum = A2
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:449441209
+Name: A 33609 Compress Threshold
+Parameter Type: Generic
+Values: Minimum = −20 dBu, Default = −2 dBu, Maximum = +10 dBu
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:449542141
+Name: A 33609 Gain Make-Up
+Parameter Type: Generic
+Values: Minimum = 0 dB, Default = 0 dB, Maximum = +20 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:449707298
+Name: A 33609 Limit Recovery
+Parameter Type: Generic
+Values: Minimum = 50 ms, Default = A1, Maximum = A2
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:449709328
+Name: A 33609 Limit Threshold
+Parameter Type: Generic
+Values: Minimum = −14 dBu, Default = +12 dBu, Maximum = +15 dBu
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:468170176
+Name: A Clean Attack Ch 2
+Parameter Type: Generic
+Values: Minimum = 0.1 ms, Default = 10 ms, Maximum = 100 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:470493874
+Name: A Clean Detector Ch 2
+Parameter Type: Indexed
+Values: Minimum = Peak, Default = Peak, Maximum = RMS
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Peak
+Value: 1,  String: RMS
+  -parameter PASS
+
+Parameter ID:483304375
+Name: A Clean Ratio
+Parameter Type: Generic
+Values: Minimum = 1:1, Default = 4:1, Maximum = ∞:1
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:483415480
+Name: A Clean Release Ch 2
+Parameter Type: Generic
+Values: Minimum = 10 ms, Default = 200 ms, Maximum = 2 s
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:485357661
+Name: A Clean Threshold Ch 2
+Parameter Type: Generic
+Values: Minimum = −60.0 dBFS, Default = −18.0 dBFS, Maximum = 0.0 dBFS
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:524503125
+Name: A 33609 Limit Recovery Ch 2
+Parameter Type: Generic
+Values: Minimum = 50 ms, Default = A1, Maximum = A2
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:526453955
+Name: A 33609 Limit Threshold Ch 2
+Parameter Type: Generic
+Values: Minimum = −14 dBu, Default = +12 dBu, Maximum = +15 dBu
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:578519276
+Name: B 33609 Compress In
+Parameter Type: Boolean
+Values: Minimum = Off, Default = On, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:578521898
+Name: B 33609 Compress Recovery
+Parameter Type: Generic
+Values: Minimum = 100 ms, Default = A1, Maximum = A2
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:578523928
+Name: B 33609 Compress Threshold
+Parameter Type: Generic
+Values: Minimum = −20 dBu, Default = −2 dBu, Maximum = +10 dBu
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:578624860
+Name: B 33609 Gain Make-Up
+Parameter Type: Generic
+Values: Minimum = 0 dB, Default = 0 dB, Maximum = +20 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:578790017
+Name: B 33609 Limit Recovery
+Parameter Type: Generic
+Values: Minimum = 50 ms, Default = A1, Maximum = A2
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:578792047
+Name: B 33609 Limit Threshold
+Parameter Type: Generic
+Values: Minimum = −14 dBu, Default = +12 dBu, Maximum = +15 dBu
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:599039402
+Name: A Clean Ratio Ch 2
+Parameter Type: Generic
+Values: Minimum = 1:1, Default = 4:1, Maximum = ∞:1
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:651215103
+Name: Quality
+Parameter Type: Indexed
+Values: Minimum = ECO, Default = STD, Maximum = HQ
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 3
+Value: 0,  String: ECO
+Value: 1,  String: STD
+Value: 2,  String: HQ
+  -parameter PASS
+
+Parameter ID:667773829
+Name: B 670 Input Gain Ch 2
+Parameter Type: Generic
+Values: Minimum = −20 dB, Default = −10 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:668090959
+Name: B 670 Time Constant Ch 2
+Parameter Type: Generic
+Values: Minimum = 1 · 0.2 ms / 0.3 s, Default = 3 · 0.4 ms / 2 s, Maximum = 6 · 0.2 ms / 0.3 s/25
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:688441147
+Name: B 1176 Input Ch 2
+Parameter Type: Generic
+Values: Minimum = ∞, Default = −26 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:688773061
+Name: B 1176 Distortion Trim (R86)
+Parameter Type: Generic
+Values: Minimum = 0 Ω, Default = NULL, Maximum = 100 Ω
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:762260619
+Name: B 33609 Limit Attack Fast
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:762360838
+Name: B 33609 Limit In Ch 2
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:767670734
+Name: B 33609 Ratio
+Parameter Type: Generic
+Values: Minimum = 1.5:1, Default = 2:1, Maximum = 6:1
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:773352680
+Name: Bypass
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:803762461
+Name: A LA3A Gain
+Parameter Type: Generic
+Values: Minimum = 0, Default = 40, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:803954497
+Name: A LA3A Mode
+Parameter Type: Indexed
+Values: Minimum = Compress, Default = Compress, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Compress
+Value: 1,  String: Limit
+  -parameter PASS
+
+Parameter ID:804046547
+Name: A LA3A Peak Reduction Ch 2
+Parameter Type: Generic
+Values: Minimum = 0, Default = 40, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:827166343
+Name: A 1176 Input
+Parameter Type: Generic
+Values: Minimum = ∞, Default = −26 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:829256018
+Name: B TG Attack
+Parameter Type: Generic
+Values: Minimum = 1 · 5 ms, Default = 2 · 8 ms, Maximum = 11 · 100 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:829269503
+Name: B TG Output
+Parameter Type: Generic
+Values: Minimum = −10 dB, Default = 0 dB, Maximum = +10 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:829271882
+Name: B TG Release
+Parameter Type: Generic
+Values: Minimum = 1 · 10 ms, Default = 10 · 250 ms, Maximum = 21 · 2 s
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:829273889
+Name: B TG Drive Only (THD)
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:835666192
+Name: B LA2A Gain Ch 2
+Parameter Type: Generic
+Values: Minimum = 0, Default = 30, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:858414206
+Name: Ext Key
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:864287334
+Name: A 670 Input Gain Ch 2
+Parameter Type: Generic
+Values: Minimum = −20 dB, Default = −10 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:864604464
+Name: A 670 Time Constant Ch 2
+Parameter Type: Generic
+Values: Minimum = 1 · 0.2 ms / 0.3 s, Default = 3 · 0.4 ms / 2 s, Maximum = 6 · 0.2 ms / 0.3 s/25
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:871088403
+Name: A TG Input
+Parameter Type: Generic
+Values: Minimum = 1 · −50 dB, Default = 8 · −12 dB, Maximum = 11 · 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:873654939
+Name: A LA2A HF Emphasis
+Parameter Type: Generic
+Values: Minimum = 0 %, Default = 50 %, Maximum = 100 %
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:873655199
+Name: A LA2A Peak Reduction
+Parameter Type: Generic
+Values: Minimum = 0, Default = 45, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:874578460
+Name: A LA3A HF Contour
+Parameter Type: Generic
+Values: Minimum = FLAT, Default = FLAT, Maximum = 100 %
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:874578720
+Name: A LA3A Peak Reduction
+Parameter Type: Generic
+Values: Minimum = 0, Default = 40, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:880465725
+Name: A 33609 Limit Attack Fast Ch 2
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:949725720
+Name: B Clean Input
+Parameter Type: Generic
+Values: Minimum = −12.0 dB, Default = 0.0 dB, Maximum = +12.0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1020212788
+Name: B LA2A Mode Ch 2
+Parameter Type: Indexed
+Values: Minimum = Compress, Default = Compress, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Compress
+Value: 1,  String: Limit
+  -parameter PASS
+
+Parameter ID:1033103267
+Name: A 670 Threshold Ch 2
+Parameter Type: Generic
+Values: Minimum = 0.0, Default = 5.0, Maximum = 10.0
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1055663626
+Name: A 33609 Limit Attack Fast
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1055763845
+Name: A 33609 Limit In Ch 2
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1061073741
+Name: A 33609 Ratio
+Parameter Type: Generic
+Values: Minimum = 1.5:1, Default = 2:1, Maximum = 6:1
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1078684216
+Name: Slot A Model
+Parameter Type: Indexed
+Values: Minimum = 1176, Default = 1176, Maximum = CLEAN
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 7
+Value: 0,  String: 1176
+Value: 1,  String: LA2A
+Value: 2,  String: LA3A
+Value: 3,  String: 670
+Value: 4,  String: TG
+Value: 5,  String: 33609
+Value: 6,  String: CLEAN
+  -parameter PASS
+
+Parameter ID:1078684217
+Name: Slot B Model
+Parameter Type: Indexed
+Values: Minimum = OFF, Default = OFF, Maximum = CLEAN
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 8
+Value: 0,  String: OFF
+Value: 1,  String: 1176
+Value: 2,  String: LA2A
+Value: 3,  String: LA3A
+Value: 4,  String: 670
+Value: 5,  String: TG
+Value: 6,  String: 33609
+Value: 7,  String: CLEAN
+  -parameter PASS
+
+Parameter ID:1129069199
+Name: A LA2A Gain Ch 2
+Parameter Type: Generic
+Values: Minimum = 0, Default = 30, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1136269296
+Name: A 670 Threshold
+Parameter Type: Generic
+Values: Minimum = 0.0, Default = 5.0, Maximum = 10.0
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1141971201
+Name: Output
+Parameter Type: Generic
+Values: Minimum = −12.0 dB, Default = 0.0 dB, Maximum = +12.0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1144687105
+Name: B 33609 Ratio Ch 2
+Parameter Type: Generic
+Values: Minimum = 1.5:1, Default = 2:1, Maximum = 6:1
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1146239225
+Name: A Clean Input
+Parameter Type: Generic
+Values: Minimum = −12.0 dB, Default = 0.0 dB, Maximum = +12.0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1154294750
+Name: B LA3A Gain
+Parameter Type: Generic
+Values: Minimum = 0, Default = 40, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1154486786
+Name: B LA3A Mode
+Parameter Type: Indexed
+Values: Minimum = Compress, Default = Compress, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Compress
+Value: 1,  String: Limit
+  -parameter PASS
+
+Parameter ID:1154578836
+Name: B LA3A Peak Reduction Ch 2
+Parameter Type: Generic
+Values: Minimum = 0, Default = 40, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1156000684
+Name: B 670 DC Threshold
+Parameter Type: Generic
+Values: Minimum = 0.0, Default = 5.0, Maximum = 10.0
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1156000850
+Name: B 670 Input Gain
+Parameter Type: Generic
+Values: Minimum = −20 dB, Default = −10 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1156001180
+Name: B 670 Time Constant
+Parameter Type: Generic
+Values: Minimum = 1 · 0.2 ms / 0.3 s, Default = 3 · 0.4 ms / 2 s, Maximum = 6 · 0.2 ms / 0.3 s/25
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1167195528
+Name: B 1176 Input
+Parameter Type: Generic
+Values: Minimum = ∞, Default = −26 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1173670221
+Name: A Clean Attack
+Parameter Type: Generic
+Values: Minimum = 0.1 ms, Default = 10 ms, Maximum = 100 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1173672639
+Name: A Clean Detector
+Parameter Type: Indexed
+Values: Minimum = Peak, Default = Peak, Maximum = RMS
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Peak
+Value: 1,  String: RMS
+  -parameter PASS
+
+Parameter ID:1173686085
+Name: A Clean Release
+Parameter Type: Generic
+Values: Minimum = 10 ms, Default = 200 ms, Maximum = 2 s
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1173688106
+Name: A Clean Threshold
+Parameter Type: Generic
+Values: Minimum = −60.0 dBFS, Default = −18.0 dBFS, Maximum = 0.0 dBFS
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1175695377
+Name: B LA3A Gain Ch 2
+Parameter Type: Generic
+Values: Minimum = 0, Default = 40, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1213684124
+Name: B LA2A HF Emphasis
+Parameter Type: Generic
+Values: Minimum = 0 %, Default = 50 %, Maximum = 100 %
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1213684384
+Name: B LA2A Peak Reduction
+Parameter Type: Generic
+Values: Minimum = 0, Default = 45, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1214607645
+Name: B LA3A HF Contour
+Parameter Type: Generic
+Values: Minimum = FLAT, Default = FLAT, Maximum = 100 %
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1214607905
+Name: B LA3A Peak Reduction
+Parameter Type: Generic
+Values: Minimum = 0, Default = 40, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1233929331
+Name: A TG Attack
+Parameter Type: Generic
+Values: Minimum = 1 · 5 ms, Default = 2 · 8 ms, Maximum = 11 · 100 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1233942816
+Name: A TG Output
+Parameter Type: Generic
+Values: Minimum = −10 dB, Default = 0 dB, Maximum = +10 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1233945195
+Name: A TG Release
+Parameter Type: Generic
+Values: Minimum = 1 · 10 ms, Default = 10 · 250 ms, Maximum = 21 · 2 s
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1233947202
+Name: A TG Drive Only (THD)
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1255118840
+Name: Stereo
+Parameter Type: Indexed
+Values: Minimum = Link, Default = Link, Maximum = M/S
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 3
+Value: 0,  String: Link
+Value: 1,  String: Dual
+Value: 2,  String: M/S
+  -parameter PASS
+
+Parameter ID:1261432402
+Name: A 33609 Limit In
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1304479583
+Name: A LA3A Gain Range
+Parameter Type: Indexed
+Values: Minimum = 30 dB, Default = 30 dB, Maximum = 50 dB
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: 30 dB
+Value: 1,  String: 50 dB
+  -parameter PASS
+
+Parameter ID:1313615795
+Name: A LA2A Mode Ch 2
+Parameter Type: Indexed
+Values: Minimum = Compress, Default = Compress, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Compress
+Value: 1,  String: Limit
+  -parameter PASS
+
+Parameter ID:1360241973
+Name: B LA3A Mode Ch 2
+Parameter Type: Indexed
+Values: Minimum = Compress, Default = Compress, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Compress
+Value: 1,  String: Limit
+  -parameter PASS
+
+Parameter ID:1383635556
+Name: B 670 Threshold Ch 2
+Parameter Type: Generic
+Values: Minimum = 0.0, Default = 5.0, Maximum = 10.0
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1403125673
+Name: B Clean Knee Ch 2
+Parameter Type: Generic
+Values: Minimum = HARD, Default = 6 dB, Maximum = 12 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1421318634
+Name: Calibration
+Parameter Type: Generic
+Values: Minimum = −24.0 dBFS, Default = −18.0 dBFS, Maximum = −6.0 dBFS
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1433562302
+Name: B LA3A Gain Range
+Parameter Type: Indexed
+Values: Minimum = 30 dB, Default = 30 dB, Maximum = 50 dB
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: 30 dB
+Value: 1,  String: 50 dB
+  -parameter PASS
+
+Parameter ID:1438330318
+Name: Auto Gain
+Parameter Type: Boolean
+Values: Minimum = Off, Default = On, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1469098384
+Name: A LA3A Gain Ch 2
+Parameter Type: Generic
+Values: Minimum = 0, Default = 40, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1476298481
+Name: B 670 Threshold
+Parameter Type: Generic
+Values: Minimum = 0.0, Default = 5.0, Maximum = 10.0
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1524202510
+Name: B Clean Attack
+Parameter Type: Generic
+Values: Minimum = 0.1 ms, Default = 10 ms, Maximum = 100 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1524204928
+Name: B Clean Detector
+Parameter Type: Indexed
+Values: Minimum = Peak, Default = Peak, Maximum = RMS
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Peak
+Value: 1,  String: RMS
+  -parameter PASS
+
+Parameter ID:1524218374
+Name: B Clean Release
+Parameter Type: Generic
+Values: Minimum = 10 ms, Default = 200 ms, Maximum = 2 s
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1524220395
+Name: B Clean Threshold
+Parameter Type: Generic
+Values: Minimum = −60.0 dBFS, Default = −18.0 dBFS, Maximum = 0.0 dBFS
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1560673997
+Name: A 670 DC Threshold
+Parameter Type: Generic
+Values: Minimum = 0.0, Default = 5.0, Maximum = 10.0
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1560674163
+Name: A 670 Input Gain
+Parameter Type: Generic
+Values: Minimum = −20 dB, Default = −10 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1560674493
+Name: A 670 Time Constant
+Parameter Type: Generic
+Values: Minimum = 1 · 0.2 ms / 0.3 s, Default = 3 · 0.4 ms / 2 s, Maximum = 6 · 0.2 ms / 0.3 s/25
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1611964691
+Name: B 33609 Limit In
+Parameter Type: Boolean
+Values: Minimum = Off, Default = Off, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1653644980
+Name: A LA3A Mode Ch 2
+Parameter Type: Indexed
+Values: Minimum = Compress, Default = Compress, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Compress
+Value: 1,  String: Limit
+  -parameter PASS
+
+Parameter ID:1713259125
+Name: A LA2A Voice
+Parameter Type: Indexed
+Values: Minimum = Vintage, Default = Vintage, Maximum = Reissue
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Vintage
+Value: 1,  String: Reissue
+  -parameter PASS
+
+Parameter ID:1744784912
+Name: A TG Input Gain
+Parameter Type: Indexed
+Values: Minimum = Low, Default = Low, Maximum = High
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Low
+Value: 1,  String: High
+  -parameter PASS
+
+Parameter ID:1744819206
+Name: A TG Input Ch 2
+Parameter Type: Generic
+Values: Minimum = 1 · −50 dB, Default = 8 · −12 dB, Maximum = 11 · 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1744939537
+Name: A TG Mode
+Parameter Type: Indexed
+Values: Minimum = Comp 1, Default = Limit, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 3
+Value: 0,  String: Comp 1
+Value: 1,  String: Comp 2
+Value: 2,  String: Limit
+  -parameter PASS
+
+Parameter ID:1758592084
+Name: B TG Input
+Parameter Type: Generic
+Values: Minimum = 1 · −50 dB, Default = 8 · −12 dB, Maximum = 11 · 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1784618944
+Name: A 33609 Ratio Ch 2
+Parameter Type: Generic
+Values: Minimum = 1.5:1, Default = 2:1, Maximum = 6:1
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1823315614
+Name: B 1176 Attack
+Parameter Type: Generic
+Values: Minimum = OFF, Default = 3 · 540 µs, Maximum = 7 · 20 µs
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+WARNING: retrievedValue = 1.000000 (was 1.000000), Parameter did not retain maximum value when set
+  -parameter PASS
+
+Parameter ID:1823329099
+Name: B 1176 Output
+Parameter Type: Generic
+Values: Minimum = ∞, Default = −20 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1823331478
+Name: B 1176 Release
+Parameter Type: Generic
+Values: Minimum = 1 · 1.10 s, Default = 7 · 50 ms, Maximum = 7 · 50 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1842341844
+Name: B LA2A Voice
+Parameter Type: Indexed
+Values: Minimum = Vintage, Default = Vintage, Maximum = Reissue
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Vintage
+Value: 1,  String: Reissue
+  -parameter PASS
+
+Parameter ID:1849652612
+Name: A TG Mode Ch 2
+Parameter Type: Indexed
+Values: Minimum = Comp 1, Default = Limit, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 3
+Value: 0,  String: Comp 1
+Value: 1,  String: Comp 2
+Value: 2,  String: Limit
+  -parameter PASS
+
+Parameter ID:1878052210
+Name: A 1176 Attack Ch 2
+Parameter Type: Generic
+Values: Minimum = OFF, Default = 3 · 540 µs, Maximum = 7 · 20 µs
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+WARNING: retrievedValue = 1.000000 (was 1.000000), Parameter did not retain maximum value when set
+  -parameter PASS
+
+Parameter ID:1891011295
+Name: A 1176 Output Ch 2
+Parameter Type: Generic
+Values: Minimum = ∞, Default = −20 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1892281864
+Name: A 1176 Q-Bias (Rest Loss)
+Parameter Type: Generic
+Values: Minimum = 0.20 dB, Default = 1.00 dB, Maximum = 3.00 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1893186409
+Name: A 1176 Ratio
+Parameter Type: Indexed
+Values: Minimum = 4:1, Default = 4:1, Maximum = All
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 5
+Value: 0,  String: 4:1
+Value: 1,  String: 8:1
+Value: 2,  String: 12:1
+Value: 3,  String: 20:1
+Value: 4,  String: All
+  -parameter PASS
+
+Parameter ID:1893297514
+Name: A 1176 Release Ch 2
+Parameter Type: Generic
+Values: Minimum = 1 · 1.10 s, Default = 7 · 50 ms, Maximum = 7 · 50 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1906246047
+Name: B 33609 Compress In Ch 2
+Parameter Type: Boolean
+Values: Minimum = Off, Default = On, Maximum = On
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1907573385
+Name: Render Quality
+Parameter Type: Indexed
+Values: Minimum = ECO, Default = HQ, Maximum = HQ
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 3
+Value: 0,  String: ECO
+Value: 1,  String: STD
+Value: 2,  String: HQ
+  -parameter PASS
+
+Parameter ID:1908684298
+Name: A Clean Knee Ch 2
+Parameter Type: Generic
+Values: Minimum = HARD, Default = 6 dB, Maximum = 12 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1908765789
+Name: B 33609 Compress Recovery Ch 2
+Parameter Type: Generic
+Values: Minimum = 100 ms, Default = A1, Maximum = A2
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:1910716619
+Name: B 33609 Compress Threshold Ch 2
+Parameter Type: Generic
+Values: Minimum = −20 dBu, Default = −2 dBu, Maximum = +10 dBu
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2007134929
+Name: B 1176 Attack Ch 2
+Parameter Type: Generic
+Values: Minimum = OFF, Default = 3 · 540 µs, Maximum = 7 · 20 µs
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+WARNING: retrievedValue = 1.000000 (was 1.000000), Parameter did not retain maximum value when set
+  -parameter PASS
+
+Parameter ID:2007712271
+Name: B 33609 Gain Make-Up Ch 2
+Parameter Type: Generic
+Values: Minimum = 0 dB, Default = 0 dB, Maximum = +20 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2019829119
+Name: A 1176 Attack
+Parameter Type: Generic
+Values: Minimum = OFF, Default = 3 · 540 µs, Maximum = 7 · 20 µs
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+WARNING: retrievedValue = 1.000000 (was 1.000000), Parameter did not retain maximum value when set
+  -parameter PASS
+
+Parameter ID:2019842604
+Name: A 1176 Output
+Parameter Type: Generic
+Values: Minimum = ∞, Default = −20 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2019844983
+Name: A 1176 Release
+Parameter Type: Generic
+Values: Minimum = 1 · 1.10 s, Default = 7 · 50 ms, Maximum = 7 · 50 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2020094014
+Name: B 1176 Output Ch 2
+Parameter Type: Generic
+Values: Minimum = ∞, Default = −20 dB, Maximum = 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2021364583
+Name: B 1176 Q-Bias (Rest Loss)
+Parameter Type: Generic
+Values: Minimum = 0.20 dB, Default = 1.00 dB, Maximum = 3.00 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2022269128
+Name: B 1176 Ratio
+Parameter Type: Indexed
+Values: Minimum = 4:1, Default = 4:1, Maximum = All
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 5
+Value: 0,  String: 4:1
+Value: 1,  String: 8:1
+Value: 2,  String: 12:1
+Value: 3,  String: 20:1
+Value: 4,  String: All
+  -parameter PASS
+
+Parameter ID:2022380233
+Name: B 1176 Release Ch 2
+Parameter Type: Generic
+Values: Minimum = 1 · 1.10 s, Default = 7 · 50 ms, Maximum = 7 · 50 ms
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2024270444
+Name: A Clean Input Ch 2
+Parameter Type: Generic
+Values: Minimum = −12.0 dB, Default = 0.0 dB, Maximum = +12.0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2024330263
+Name: A Clean Knee
+Parameter Type: Generic
+Values: Minimum = HARD, Default = 6 dB, Maximum = 12 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2063742428
+Name: A LA2A Gain
+Parameter Type: Generic
+Values: Minimum = 0, Default = 30, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2063934464
+Name: A LA2A Mode
+Parameter Type: Indexed
+Values: Minimum = Compress, Default = Compress, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Compress
+Value: 1,  String: Limit
+  -parameter PASS
+
+Parameter ID:2064026514
+Name: A LA2A Peak Reduction Ch 2
+Parameter Type: Generic
+Values: Minimum = 0, Default = 45, Maximum = 100
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2075417211
+Name: B 1176 Ratio Ch 2
+Parameter Type: Indexed
+Values: Minimum = 4:1, Default = 4:1, Maximum = All
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 5
+Value: 0,  String: 4:1
+Value: 1,  String: 8:1
+Value: 2,  String: 12:1
+Value: 3,  String: 20:1
+Value: 4,  String: All
+  -parameter PASS
+
+Parameter ID:2084814097
+Name: B TG Input Gain
+Parameter Type: Indexed
+Values: Minimum = Low, Default = Low, Maximum = High
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 2
+Value: 0,  String: Low
+Value: 1,  String: High
+  -parameter PASS
+
+Parameter ID:2084848391
+Name: B TG Input Ch 2
+Parameter Type: Generic
+Values: Minimum = 1 · −50 dB, Default = 8 · −12 dB, Maximum = 11 · 0 dB
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Parameter ID:2084968722
+Name: B TG Mode
+Parameter Type: Indexed
+Values: Minimum = Comp 1, Default = Limit, Maximum = Limit
+Flags: Values Have Strings, High Resolution, Readable, Writable 
+Parameter has Value Strings
+Num Strings = 3
+Value: 0,  String: Comp 1
+Value: 1,  String: Comp 2
+Value: 2,  String: Limit
+  -parameter PASS
+
+Parameter ID:2106591211
+Name: B Clean Ratio Ch 2
+Parameter Type: Generic
+Values: Minimum = 1:1, Default = 4:1, Maximum = ∞:1
+Flags: Values Have Strings, High Resolution, Can Ramp, Readable, Writable 
+  -parameter PASS
+
+Testing that parameters retain value across reset and initialization
+  PASS
+
+* * PASS
+--------------------------------------------------
+FORMAT TESTS:
+
+Reported Channel Capabilities (explicit):
+      [1, 1]  [2, 2]  
+
+Input/Output Channel Handling:
+1-1   1-2   1-4   1-5   1-6   1-7   1-8   2-2   2-4   2-5   2-6   2-7   2-8   4-4   4-5   5-5   6-6   7-7   8-8
+X                                         X                                                                       
+
+# # AudioChannelLayouts (5), Input Scope:
+ChannelLayout is Writable: T
+The Unit publishes the following Channel Layouts:
+  0x640001, 0x650002, 0x660002, 0x670002, 0x6A0002, 
+
+Is Audio Channel Layout Available:
+Mono    Stereo  Binau.  AU_4    Ambi.   AU_5    AU_5_0  AU_6    AU_6_0  AU_7_0  AU_7_0F AU_8    AU_5_1  AU_6_1  AU_7_1  AU_7_1F 
+X       X       X                                                                                                               
+
+Current Format:AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+Current Format Tag = 0x650002, New Format Tag = 0x640001, Success - did not reset format with mis-matched layout
+
+Current Format:AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+Current Format Tag = 0x650002, New Format Tag = 0x650002, Successsful
+
+Current Format:AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+Current Format Tag = 0x650002, New Format Tag = 0x6A0002, Successsful
+
+# # AudioChannelLayouts (5), Output Scope:
+ChannelLayout is Writable: T
+The Unit publishes the following Channel Layouts:
+  0x640001, 0x650002, 0x660002, 0x670002, 0x6A0002, 
+
+Is Audio Channel Layout Available:
+Mono    Stereo  Binau.  AU_4    Ambi.   AU_5    AU_5_0  AU_6    AU_6_0  AU_7_0  AU_7_0F AU_8    AU_5_1  AU_6_1  AU_7_1  AU_7_1F 
+X       X       X                                                                                                               
+
+Current Format:AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+Current Format Tag = 0x650002, New Format Tag = 0x640001, Success - did not reset format with mis-matched layout
+
+Current Format:AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+Current Format Tag = 0x650002, New Format Tag = 0x650002, Successsful
+
+Current Format:AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+Current Format Tag = 0x650002, New Format Tag = 0x6A0002, Successsful
+
+* * PASS
+--------------------------------------------------
+RENDER TESTS:
+
+Input Format: AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+Output Format: AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+Render Test at 512 frames
+Slicing Render Test at 64 frames
+  PASS
+
+
+Render Test at 64 frames, sample rate: 22050 Hz
+Render Test at 137 frames, sample rate: 96000 Hz
+Render Test at 4096 frames, sample rate: 48000 Hz
+Render Test at 4096 frames, sample rate: 192000 Hz
+Render Test at 4096 frames, sample rate: 11025 Hz
+Render Test at 512 frames, sample rate: 44100 Hz
+  PASS
+
+1 Channel Test:
+Render Test at 512 frames
+  PASS
+
+Checking connection semantics:
+Connection format:
+AudioStreamBasicDescription:  2 ch,  44100 Hz, Float32, deinterleaved
+  PASS
+
+Bad Max Frames - Render should fail
+  PASS
+
+Checking parameter setting
+Using AudioUnitSetParameter
+Using AudioUnitScheduleParameter
+  PASS
+
+Checking ramped parameter scheduling
+  PASS
+
+Test MIDI
+  PASS
+
+* * PASS
+--------------------------------------------------
+AU VALIDATION SUCCEEDED.
+--------------------------------------------------

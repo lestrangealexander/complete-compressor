@@ -1,0 +1,83 @@
+prepareToPlay: 483 ms, latency 926 samples
+Complete Compressor editor checks
+  ok    a new instance starts on the 1176
+  ok    ... with its INPUT as the big knob
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_default.png
+  ok    editor is 1000 x 784 at 100 %
+  ok    latency reported to the host (926 samples at 48 kHz)
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_la2a.png
+  ok    the LA2A compresses the test programme (GR 12.4 dB)
+  ok    no ADV button any more
+  ok    the LA2A's GAIN is the big knob under INPUT's column
+  ok    the one OUTPUT in the middle
+  ok    PEAK REDUCTION below
+  ok    MODEL shows LA2A chosen in slot A
+  ok    all seven models available (CLEAN too); OFF hidden in slot A
+  ok    REISSUE selects the reissue voice
+  ok    LIMIT selects limit mode in slot A
+  ok    LA3A chosen in slot A
+  ok    the LA3A compresses the test programme (GR 1.1 dB)
+  ok    50 dB sets the LA3A's rear GAIN switch
+  ok    ... and leaves the LA2A's voice alone
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_la3a.png
+  ok    TG chosen in slot A
+  ok    the TG limits the test programme (GR 15.9 dB)
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_tg.png
+  ok    RELEASE reads 10 = 250 ms in LIMIT (10 · 250 ms •)
+  ok    MODE shows LIMIT
+  ok    COMP 1 selects compress mode
+  ok    ... and RELEASE then reads COMP 1's time (10 · 1.2 s •)
+  ok    DRIVE ONLY engages the unit's THD mode
+  ok    DRIVE ONLY: the limiter lets go at its release time (GR 0.04 dB)
+  ok    HIGH sets the TG's input gain toggle
+  ok    ... and leaves the LA2A's voice alone
+  ok    670 chosen in slot A
+  ok    the 670 limits the test programme (GR 7.5 dB)
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_670.png
+  ok    TIME CONSTANT reads position 3 = 0.4 ms / 2 s (3 · 0.4 ms / 2 s)
+  ok    M/S shows the 670's LAT and VERT
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_670_latvert.png
+  ok    33609 chosen in slot A
+  ok    the 33609 compresses the test programme (GR 10.4 dB)
+  ok    LIMITER turns the limiter on
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_33609.png
+  ok    IN takes the compressor out
+  ok    CLEAN chosen in slot A
+  ok    CLEAN compresses the test programme (GR 17.5 dB)
+  ok    RATIO reads 4:1 (4:1)
+  ok    ATTACK reads 10 ms (10 ms)
+  ok    RELEASE reads 200 ms (200 ms)
+  ok    no LOOKAHEAD knob; KNEE in the middle of SHAPE
+  ok    RATIO turns to ∞:1 (∞:1)
+  ok    RMS selects the RMS detector
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_clean.png
+  ok    back to the LA2A
+  ok    SLOT B shows OFF
+  ok    ... with no model knobs
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_slot_b_empty.png
+  ok    LA2A in slot B
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_chain_la2a_la2a.png
+  ok    DUAL selected
+  ok    channel 2 starts from channel 1's PEAK REDUCTION
+  ok    CH 2's knob moves channel 2 only
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_dual_ch2.png
+  ok    1176 chosen in slot A
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_1176.png
+  ok    the 1176 compresses the test programme (GR 20.6 dB)
+  ok    RATIO shows 4:1
+  ok    ALL presses every ratio button
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_1176_all.png
+  ok    20 selects 20:1
+  ok    ATTACK reads 3 by default (3 · 540 µs)
+  ok    ATTACK clicks into OFF at the end of its travel
+  ok    attack OFF: no compression (GR 0.23 dB)
+  ok    the LA2A's voice is not offered for the 1176
+  ok    OUT shows the output VU
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_meter_out.png
+  ok    AG turns auto gain off
+  ok    BYPASS engages
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_bypass.png
+  ok    interface size 150 %
+wrote /Users/runner/work/complete-compressor/complete-compressor/snap/cc_150.png
+  ok    editor closed
+all good (0 failures)
