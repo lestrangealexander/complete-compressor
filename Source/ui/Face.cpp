@@ -248,7 +248,8 @@ void FaceKnob::placeAt (float cx, float cy)
     }
     const bool big = kind == Kind::Big;
     const float halfW = spec.labelR + 34.0f;
-    const float top = (big ? spec.labelR : spec.track + spec.ringW + 6.0f) + 12.0f;
+    // room above for the dots and for a scale label at the top of the turn (PEAK REDUCTION's 50)
+    const float top = (big ? spec.labelR : std::max (spec.track + spec.ringW + 6.0f, spec.labelR + spec.labelSize)) + 12.0f;
     const float bottom = big ? 160.0f : spec.body + 52.0f;
     cxL = halfW;
     cyL = top;

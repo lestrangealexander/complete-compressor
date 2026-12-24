@@ -1,7 +1,7 @@
 // Complete Compressor engine — one slot of the chain (A or B)
 //
 // A slot runs its model at the model's oversampled rate and always delays the signal by exactly
-// kLatency samples (the oversampling filters plus every model's fixed linear-phase delay), whatever the model,
+// latency() samples (the oversampling filters plus every model's fixed delay), whatever the model,
 // quality or OFF, so the chain's latency never changes.
 //
 // Changing model holds the level: the outgoing model keeps playing while the new one runs alongside on the
@@ -52,9 +52,12 @@ public:
     float handedOverDb() const noexcept { return lossOffset; }
     void clearHandedOver() noexcept { lossOffset = 0.0f; }
 
-    static constexpr int kLatency = Oversampler::kLatency + kModelDelay;
+    /** The slot's delay at a session rate: the oversampling filters and every model's delay (CLEAN's 5 ms
+        look-ahead included), whatever the model, quality or OFF. */
+    static int latencyFor (double sessionRate) noexcept { return Oversampler::kLatency + modelDelayFor (sessionRate); }
+    int latency() const noexcept { return latencyFor (rate); }
     /** Base-rate samples between the slot's input and the model seeing it at 2x (the first upsampling
-        filter): a control change in the model reaches the slot's output kLatency minus this after it. */
+        filter): a control change in the model reaches the slot's output latency() minus this after it. */
     static constexpr int kControlLead = 84;
 
 private:

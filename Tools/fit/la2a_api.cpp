@@ -45,7 +45,7 @@ int la2a_process (const float* in, float* out, float* gr, int n, double fs, int 
     model.reset();
     Oversampler os;
     os.prepare (ri, block);
-    const int lat = Oversampler::kLatency + kModelDelay;
+    const int lat = Oversampler::kLatency + modelDelayFor (fs);
     std::vector<float> buf ((size_t) block), osb ((size_t) block << ri), res ((size_t) n + (size_t) lat + (size_t) block);
     size_t w = 0;
     for (int off = 0; off < n + lat; off += block)

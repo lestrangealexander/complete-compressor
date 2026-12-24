@@ -230,7 +230,7 @@ public:
         tgModeBox.setCellEnabled (1, true, "COMP 2: COMP 1's curve with faster times, near LIMIT's");
         tgModeBox.setCellEnabled (2, true, "LIMIT: EMI's limiter, its knee rounded by three diodes; 8 ms attack at position 2");
         addButton (tgThd, kM - 150.0f, 652.0f, 140.0f, 42.0f, { ModelId::TG }, "thd", true);
-        tgThd.setTooltip ("THD: the limiter disengaged; the signal still runs through the zener cell and every amplifier. "
+        tgThd.setTooltip ("DRIVE ONLY (the unit's THD switch): the limiter disengaged; the signal still runs through the zener cell and every amplifier. "
                           "INPUT drives the distortion: about 2 % at 0 dBu with INPUT full (Chandler's marks: .04 % at 7, 2 % at 11)");
         addChoice (tgHighBox, kM + 10.0f, 652.0f, 140.0f, 42.0f, { ModelId::TG }, "high", false);
         tgHighBox.setCellEnabled (0, true, "Input gain LOW: 1200 ohm, a softer drive (Chandler: 6 dB over the TG12413's unity input)");
@@ -272,14 +272,13 @@ public:
                  "INPUT: the level into the compressor (with AG off, the level through it too). Double-click to type");
         addKnob (cThr, 110.0f, kR1, { ModelId::Clean }, "thr", true, "THRESHOLD: where compression starts, in dBFS (peak, or a sine's peak in RMS). Double-click to type");
         addKnob (cRatio, 250.0f, kR1, { ModelId::Clean }, "ratio", true, juce::String::fromUTF8 ("RATIO: 1:1 to 20:1, then \xe2\x88\x9e:1 (a limiter) at the end of the turn. Double-click to type"));
-        addKnob (cAtt, 110.0f, kR2, { ModelId::Clean }, "att", true, "ATTACK: 0.1 to 100 ms. Double-click to type");
+        addKnob (cAtt, 110.0f, kR2, { ModelId::Clean }, "att", true,
+                 "ATTACK: 0.1 to 100 ms. CLEAN looks 5 ms ahead: at the fastest settings the reduction ramps down over the 5 ms "
+                 "before a peak and no peak gets through; slower settings let transients through. Double-click to type");
         addKnob (cRel, 250.0f, kR2, { ModelId::Clean }, "rel", true,
                  "RELEASE: 10 ms to 2 s. The reduction is held for a quarter of it (20 ms at most) before it lets go, "
                  "so low notes don't ripple. Double-click to type");
-        addKnob (cKnee, 430.0f, kR1, { ModelId::Clean }, "knee", true, "KNEE: 0 (hard) to 12 dB wide, centred on the threshold. Double-click to type");
-        addKnob (cLook, 570.0f, kR1, { ModelId::Clean }, "look", true,
-                 "LOOKAHEAD: the reduction starts this much before the peak arrives, inside the latency every model has "
-                 "(up to 0.8 ms at 44.1 and 48 kHz, 0.4 ms at 88.2 and 96 kHz). Double-click to type");
+        addKnob (cKnee, kM, kR1, { ModelId::Clean }, "knee", true, "KNEE: 0 (hard) to 12 dB wide, centred on the threshold. Double-click to type");
         addChoice (cDet, kM - 120.0f, kR2 - 21.0f, 240.0f, 42.0f, { ModelId::Clean }, "det", true);
         cDet.setCellEnabled (0, true, "PEAK: the true peak, between samples too");
         cDet.setCellEnabled (1, true, "RMS: the level over 10 ms (a sine reads its peak, so THRESHOLD means the same)");
@@ -392,16 +391,6 @@ public:
         else
             tgModeParam = nullptr;
 
-        // CLEAN's LOOKAHEAD shows what the session's rate allows (the delay every model has: 40 samples)
-        if (shown == ModelId::Clean)
-            cLook.slider.textFromValueFunction = [this] (double v)
-            {
-                if (v < 0.005) return juce::String ("OFF");
-                const double rate = proc.getRate() > 0.0 ? proc.getRate() : 48000.0;
-                const double cap = 1000.0 * cc::kModelDelay / rate;
-                return v > cap + 0.005 ? juce::String (cap, 2) + " ms (max)" : juce::String (v, 2) + " ms";
-            };
-
         refreshMakeup();
         repaint();
     }
@@ -499,19 +488,13 @@ public:
         drawText (g, meterName, kColVu, kBigY + 122.0f + 14.0f * 0.992f, font (Weight::Bold, 14.0f, 2.6f), col::ink);
         drawText (g, readout, kColVu, kBigY + 142.0f + 12.0f * 0.992f, font (Weight::SemiBold, 12.0f, 0.0f), col::ink.withAlpha (0.72f));
 
-        // the Pegasus and the wordmark, in the tape plug-in's proportions: two lines justified to 150 px, the
-        // script stretched to 200 px
+        // the Pegasus and the wordmark, proportioned as the owner's reference: the two lines justified to 150 px
+        // (ink), the script's ink 222 x 55 px, 12 px under COMPLETE, everything centred on the meter's column
         if (logo != nullptr)
             logo->drawWithin (g, { kColVu - 57.5f, 508.0f, 115.0f, 118.0f }, juce::RectanglePlacement::centred, 1.0f);
         drawJustifiedLine (g, "Sound Aquarium Recording", kColVu - 75.0f, 656.0f, 150.0f, false, Weight::Medium, 11.13f, col::white);
         drawJustifiedLine (g, "COMPLETE", kColVu - 75.0f, 676.0f, 150.0f, false, Weight::Bold, 16.26f, col::white);
-        {
-            // the script at 49.3 px, stretched to 200 px (the mockup's textLength, glyphs and spacing)
-            auto sf = scriptFont (49.3f);
-            const float natural = textWidth (sf, "Compressor");
-            if (natural > 0.0f) sf.setHorizontalScale (200.0f / natural);
-            drawText (g, "Compressor", kColVu - 100.0f, 718.0f, sf, col::white, Anchor::Start);
-        }
+        drawScriptInBox (g, "Compressor", { kColVu - 111.0f, 676.6f, 222.0f, 55.3f }, col::white);
     }
 
     void attachKnob (FaceKnob& k, const char* id, int entryWidth)
@@ -585,7 +568,7 @@ public:
     FaceKnob tgAtt { "ATTACK", Kind::Mid2, false, marks ({ { 0.0f, "1" }, { 1.0f, "11" } }), 11 };
     FaceKnob tgRel { "RELEASE", Kind::Mid2, false, marks ({ { 0.0f, "1" }, { 1.0f, "21" } }), 21 };
     Segments tgModeBox { { "COMP 1", "COMP 2", "LIMIT" }, segStyle() };
-    OutlinePill tgThd { "THD", 13.0f, 2.0f, 3.0f };
+    OutlinePill tgThd { "DRIVE ONLY", 13.0f, 2.0f, 3.0f };
     Segments tgHighBox { { "LOW", "HIGH" }, segStyle() };
 
     FaceKnob fIn { "INPUT GAIN", Kind::Big, false, marks ({ { 0.0f, "\xe2\x88\x92" "20" }, { 0.5f, "\xe2\x88\x92" "10" }, { 1.0f, "0" } }), 11 };
@@ -607,7 +590,6 @@ public:
     FaceKnob cAtt { "ATTACK", Kind::Small, false, marks ({ { 0.0f, "0.1" }, { 1.0f, "100" } }) };
     FaceKnob cRel { "RELEASE", Kind::Small, false, marks ({ { 0.0f, "10" }, { 1.0f, "2 s" } }) };
     FaceKnob cKnee { "KNEE", Kind::Small, false, marks ({ { 0.0f, "0" }, { 1.0f, "12" } }) };
-    FaceKnob cLook { "LOOKAHEAD", Kind::Small, false, marks ({ { 0.0f, "0" }, { 1.0f, "0.8 ms" } }) };
     Segments cDet { { "PEAK", "RMS" }, segStyle() };
 
     ValueEntry entry;

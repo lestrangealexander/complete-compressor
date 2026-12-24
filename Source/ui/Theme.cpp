@@ -68,6 +68,20 @@ namespace
     }
 } // namespace
 
+void drawScriptInBox (juce::Graphics& g, const juce::String& text, juce::Rectangle<float> box, juce::Colour c)
+{
+    const auto probe = inkOf (scriptFont (40.0f), text);
+    if (probe.isEmpty()) return;
+    auto f = scriptFont (40.0f * box.getHeight() / probe.getHeight());
+    f.setHorizontalScale (box.getWidth() / inkOf (f, text).getWidth());
+    const auto ink = inkOf (f, text);
+    g.setColour (c);
+    g.setFont (f);
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (f, text, box.getX() - ink.getX(), box.getY() - ink.getY());
+    ga.draw (g);
+}
+
 void drawJustifiedLine (juce::Graphics& g, const juce::String& text, float x, float baselineY, float width,
                         bool script, Weight w, float sizePx, juce::Colour c)
 {

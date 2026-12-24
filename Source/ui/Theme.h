@@ -36,6 +36,9 @@ juce::Font justifiedScript (const juce::String& text, float width);
 void drawJustifiedLine (juce::Graphics& g, const juce::String& text, float x, float baselineY, float width,
                         bool script, Weight w, float sizePx, juce::Colour c);
 
+/** The script with its ink filling `inkBox` exactly: sized by the box's height, stretched to its width. */
+void drawScriptInBox (juce::Graphics& g, const juce::String& text, juce::Rectangle<float> inkBox, juce::Colour c);
+
 enum class Anchor { Start, Middle, End };
 
 /** Width of a single line as drawText lays it out (trailing letter-spacing left out). */

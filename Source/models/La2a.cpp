@@ -164,7 +164,7 @@ void La2a::rebuildFilters (bool full)
         for (int v = 0; v < 2; ++v) outTaps[v].assign (hit->taps[v].begin(), hit->taps[v].end());
     }
     const auto& taps = outTaps[voice];
-    const int rest = kModelDelay * factor - localDelay - firDelay;
+    const int rest = modelDelayFor (rate / factor) * factor - localDelay - firDelay;
     for (auto& c : ch)
     {
         c.inHp.setHighPass (tune.inHpHz, rate);
@@ -192,7 +192,7 @@ void La2a::rebuildFilters (bool full)
         c.outLp.setTaps (taps, std::max (maxBlock, capBlock));
         c.pad.setLength (padInner);
         c.padOut.setLength (std::max (0, rest));
-        c.trajDelay.setLength (kModelDelay * factor);   // GAIN acts at the input's sample; the output is this much later
+        c.trajDelay.setLength (modelDelayFor (rate / factor) * factor);   // GAIN acts at the input's sample; the output is this much later
         c.gainAtOut.setLength (localDelay);              // ... and reaches the output transformer after the amplifier
         c.gainAtAmp.setLength (ampStages == 0 ? 0 : (ampStages == 2 ? 12 : 13));   // ... and the curve, half way
     }

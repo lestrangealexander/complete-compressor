@@ -316,7 +316,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
                     .withStringFromValueFunction ([] (int v, int) { const int p = juce::jlimit (1, cc::tg::kReleaseSteps, v); return tgTimeText (p, cc::tg::kReleaseMs[2][p - 1]); })
                     .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (1, cc::tg::kReleaseSteps, (int) std::lround (cc::parseTypedValue (t, false, {}).value_or (10.0f))); })));
             layout.add (std::make_unique<AudioParameterChoice> (id ("mode"), prefixT + "Mode" + suffix, StringArray { "Comp 1", "Comp 2", "Limit" }, 2));
-            layout.add (std::make_unique<AudioParameterBool> (id ("thd"), prefixT + "THD" + suffix, false));
+            layout.add (std::make_unique<AudioParameterBool> (id ("thd"), prefixT + "Drive Only (THD)" + suffix, false));
         }
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::slotParam (s, "tg", "high"), 1 },
                                                             String (s == 0 ? "A " : "B ") + "TG Input Gain", StringArray { "Low", "High" }, 0));
@@ -467,11 +467,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
                 AudioParameterFloatAttributes()
                     .withStringFromValueFunction ([] (float v, int) { return v < 0.05f ? String ("HARD") : String (v, std::abs (v - std::round (v)) < 0.05f ? 0 : 1) + " dB"; })
                     .withValueFromStringFunction ([] (const String& t) { return t.containsIgnoreCase ("hard") ? 0.0f : juce::jlimit (0.0f, 12.0f, cc::parseTypedValue (t, false, {}).value_or (6.0f)); })));
-            layout.add (std::make_unique<AudioParameterFloat> (
-                id ("look"), prefixC + "Lookahead" + suffix, NormalisableRange<float> { 0.0f, cc::clean::kMaxLookaheadMs, 0.01f }, d[cc::clean::Lookahead],
-                AudioParameterFloatAttributes()
-                    .withStringFromValueFunction ([] (float v, int) { return v < 0.005f ? String ("OFF") : String (v, 2) + " ms"; })
-                    .withValueFromStringFunction ([] (const String& t) { return t.containsIgnoreCase ("off") ? 0.0f : juce::jlimit (0.0f, cc::clean::kMaxLookaheadMs, parseMs (t, 0.0f)); })));
             layout.add (std::make_unique<AudioParameterChoice> (id ("det"), prefixC + "Detector" + suffix, StringArray { "Peak", "RMS" }, 0));
         }
         layout.add (std::make_unique<AudioParameterFloat> (
@@ -590,7 +585,7 @@ CompleteCompressorProcessor::CompleteCompressorProcessor()
                 raw.clean[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "clean", ParamIDs::cleanControls[i], c));
     }
     bypassParam = apvts.getParameter (ParamIDs::bypass);
-    setLatencySamples (cc::Engine::latencySamples());
+    setLatencySamples (cc::Engine::latencySamplesFor (48000.0));   // until prepareToPlay gives the rate
 
     // a preset keeps the auto gain it was saved with, so it plays back at the same level
     presets.onSave = [this] (juce::XmlElement& xml)
@@ -750,7 +745,7 @@ void CompleteCompressorProcessor::prepareToPlay (double sampleRate, int samplesP
     engine.setParams (readParams());
     engine.prepare (sampleRate, std::max (32, samplesPerBlock), ch);
     currentRate.store (sampleRate);
-    setLatencySamples (cc::Engine::latencySamples());
+    setLatencySamples (engine.latencySamples());
 }
 
 void CompleteCompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)

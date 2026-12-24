@@ -6,7 +6,7 @@ TG12413 Zener Limiter), 33609 (Neve, the original "metal knob" unit) and CLEAN. 
 its real circuit stage by stage, is oversampled with linear-phase filters at a constant latency, and is
 tuned to measurements and published figures of the hardware.
 
-**Status: v1.3, test build.** All six units and CLEAN are built, on the new faceplate (below). The LA2A is
+**Status: v1.3.1, test build.** All six units and CLEAN are built, on the new faceplate (below). The LA2A is
 fitted to recordings of a real Teletronix LA-2A (the SignalTrain data set, below); its vintage voice is the
 default and the reissue voice is on the faceplate. The 1176 is derived from UREI's Rev D schematic, checked
 stage by stage against a circuit simulation and tuned to published measurements of a vintage Blackface. The
@@ -28,22 +28,32 @@ distortion comes from its moving gain, so everything here keeps that movement sm
   same in both. EXT KEY and HPF work as on the other models.
 - **Curve**: THRESHOLD −60 to 0 dBFS, RATIO 1:1 to 20:1 then ∞:1 at the end of the turn, KNEE 0 (hard) to
   12 dB wide.
-- **Timing**: ATTACK 0.1 to 100 ms and RELEASE 10 ms to 2 s on the reduction in dB, then a gentler second
-  pole that rounds the corners. The reduction is held for a quarter of RELEASE (20 ms at most) before it
-  lets go, so low notes don't ripple.
-- **LOOKAHEAD**: the reduction can start before the peak arrives, inside the delay every model already has,
-  so it adds no latency: up to 0.8 ms at 44.1 and 48 kHz, 0.4 ms at 88.2 and 96 kHz (the knob shows the
-  limit). With 0.1 ms attack and 0.8 ms lookahead it holds a sudden burst to the threshold.
-- **INPUT** ±12 dB into the compressor. With AG on, auto gain cancels the curve as THRESHOLD and RATIO
-  move (as if CLEAN had automatic makeup, for a steady tone at 0 VU) and learns only what the music adds;
-  that makeup rises no faster than the reduction can build, so moving a control never overshoots.
+- **A fixed 5 ms look-ahead (v1.3.1)**: the reduction a peak needs ramps down smoothly over the 5 ms before it
+  and is complete as the peak arrives, so at the fastest ATTACK nothing gets through and the gain still moves
+  some 50 times more slowly than a 0.1 ms attack would. In a prototype of the same gain control this left
+  no measurable distortion on hard transients (the test tone's own −103 dB, against −44 dB for a plain
+  0.1 ms attack). Every model's delay is 5 ms longer for it, in both slots, so the plug-in's latency is the
+  same whatever is loaded: 888 samples at 44.1 kHz, 926 at 48 kHz.
+- **Timing**: ATTACK 0.1 to 100 ms (slower settings let transients through, as a compressor's attack does;
+  with 10 ms, the default, a snare's first few ms pass about 10 dB above the rest, with 1 ms about 2 dB),
+  RELEASE 10 ms to 2 s. The reduction is held for a quarter of RELEASE (20 ms at most) before it lets go,
+  so low notes don't ripple.
+- **INPUT** ±12 dB into the compressor.
+- **Auto gain (v1.3.1)**: with AG on, CLEAN makes up its own reduction by the loudness its curve takes off the
+  material it is getting: a
+  running histogram of the detector's level through the gain's own hold, attack and release over the last
+  2 s, each level weighted by the signal's power, evaluated at the current THRESHOLD, RATIO, KNEE and INPUT.
+  Auto gain then learns only the rest (about 1.3 dB). Moving THRESHOLD or
+  INPUT by 30 dB either way leaves the level within about 1 dB of where it settles, on loud, quieter and
+  quiet material alike, and never more than 3.3 dB over it. (v1.3.0 read the curve at a 0 VU sine whatever
+  the material, so quieter material got louder as THRESHOLD went down.)
 
 Measured: the static curve within 0.01 dB of the formula at every ratio and knee; THD below −150 dB on a
-steady 1 kHz or 100 Hz tone 10 dB into compression (4:1, 10 ms / 200 ms), and on 50 Hz at 1 ms / 50 ms;
-with a 10 ms release a 50 Hz tone does distort (5 % with the fastest limiter settings), as any compressor
-that fast must. Aliasing at the worst fast settings: ECO −124, STD −140, HQ −143 dB at 44.1 kHz; −127,
-−140, −151 dB at 48 kHz. Frequency response flat to 0.01 dB, 20 Hz to 20 kHz. CPU at 48 kHz: 2.9 % (ECO),
-4.9 % (STD), 10 % (HQ) of one core.
+steady tone from 50 Hz up, 10 dB into compression (4:1); with a 10 ms release a 50 Hz tone does distort, as
+any compressor that fast must. Frequency response flat to 0.01 dB, 20 Hz to 20 kHz. Aliasing at the worst fast settings: ECO −146, STD −152,
+HQ −144 dB at 44.1 kHz; −147, −149, −149 dB at 48 kHz. CPU at 48 kHz: 5.2 % (ECO), 7.8 % (STD), 11 % (HQ) of
+one core. Auto gain matches within 0.2 dB on 13 of the 16 test settings, up to 21 dB of brickwall limiting;
+with 25–37 dB of ∞:1 limiting and a slow attack it is 0.4–4.7 dB off.
 
 ### What the 670 models (v1.0)
 
@@ -120,7 +130,8 @@ value) and EMI's description of it, with Chandler's controls on it. Everything i
 - **Chandler's controls**: INPUT (21 steps; the dial's 1 to 11 on every other one), OUTPUT, ATTACK (11
   positions, 2 is EMI's) and RELEASE (21, EMI's six among them) with Chandler's times for COMP 1, COMP 2 and
   LIMIT, the THD toggle (the limiter disengaged, the signal still through the cell and every amplifier), and
-  the input gain toggle (LOW or HIGH, 6 dB more). Chandler's own sidechain filter is left to HPF.
+  the input gain toggle (LOW or HIGH, 6 dB more). Chandler's own sidechain filter is left to HPF. The THD
+  switch is labelled DRIVE ONLY on the faceplate.
 
 Tuned to EMI's and Chandler's figures: THD mode 2 % at 0 dBu with INPUT full (and 0.045 % at the dial's 7,
 where Chandler marks .04 %); while limiting, 0.14–0.21 % up to 20 dB (EMI: normally under 0.2 %) and 0.5 % in
@@ -270,6 +281,7 @@ unit's other controls below them.
 | Control | What it does |
 |---|---|
 | BYPASS · DELTA · EXT KEY | latency-matched, click-free bypass; DELTA plays only what the processing changes; EXT KEY makes the detector listen to the host's sidechain input (faint when the host sends none) |
+| STEREO on M/S | mid and side each get their own controls and detector; since v1.3.1 their auto-gain makeup is applied to mid and side before the signal goes back to left and right (v1.3.0 applied the side's to the right channel and the mid's to the left) |
 | CH 1 / CH 2 (MID / SIDE, LAT / VERT) | in the top bar while STEREO is on DUAL or M/S: whose controls are shown. The meter's second needle shows the other channel |
 | OS | playback quality: ECO, STD (default) or HQ. The 1176, the TG, the 670 and the 33609 need about twice the LA2A's processing at each setting |
 | MENU · SAVE | presets; auto gain's RELEARN; the calibration (0 VU = −18 dBFS by default); the quality for offline renders (HQ by default); interface size. The version is shown at the top |
@@ -283,13 +295,14 @@ unit's other controls below them.
 | OUTPUT | the plug-in's output, −12 to +12 dB, after everything. The 1176's and the TG's own OUTPUT controls are gone from the faceplate: they stay at their defaults, about unity through the unit |
 | LA2A, LA3A | GAIN (the big knob), PEAK REDUCTION, MODE (COMPRESS / LIMIT); the LA2A's VOICE (VINTAGE / REISSUE) or the LA3A's REAR GAIN SWITCH (30 dB with its pad in, the default for line level, or 50 dB) |
 | 1176 | INPUT (the big knob, marked in dB of attenuation, ∞ to 0), ATTACK (OFF at the end of its travel, then 1 slowest to 7 fastest) and RELEASE (1 to 7) with their nominal times, RATIO 4, 8, 12, 20 or ALL (every button in) |
-| TG | INPUT (the big knob, 21 steps; it drives the limiter, there is no threshold), ATTACK and RELEASE in the chosen mode's times (a dot marks EMI's original release positions), MODE (COMP 1, COMP 2, LIMIT), THD (the limiter off, the circuit's distortion driven by INPUT) and INPUT GAIN (LOW, or HIGH for 6 dB more drive) |
+| TG | INPUT (the big knob, 21 steps; it drives the limiter, there is no threshold), ATTACK and RELEASE in the chosen mode's times (a dot marks EMI's original release positions), MODE (COMP 1, COMP 2, LIMIT), DRIVE ONLY (the unit's THD switch: the limiter off, the circuit's distortion driven by INPUT) and INPUT GAIN (LOW, or HIGH for 6 dB more drive) |
 | 670 | INPUT GAIN (the big knob, 1 dB steps, −10 dB is unity), THRESHOLD 0 (no limiting) to 10 (Fairchild's factory curve), TIME CONSTANT 1 to 6 with its attack and release. The DC THRESHOLD stays at FACTORY |
 | 33609 | GAIN MAKE-UP (the big knob, 0 to 20 dB); COMPRESS: THRESHOLD (−20 to +10 dBu), RATIO (1.5 to 6), RECOVERY (100 ms to 1.5 s, or A1 / A2), IN; LIMIT: FAST (2 ms attack, otherwise 4 ms), LIMITER (in), THRESHOLD (+4 to +15 dBu), RECOVERY (50 to 800 ms, or A1 / A2). Every control per channel and stepped as on the unit |
-| CLEAN | INPUT (the big knob, ±12 dB); DYNAMICS: THRESHOLD, RATIO, ATTACK, RELEASE; SHAPE: KNEE, LOOKAHEAD, PEAK / RMS (above) |
+| CLEAN | INPUT (the big knob, ±12 dB); DYNAMICS: THRESHOLD, RATIO, ATTACK, RELEASE; SHAPE: KNEE, PEAK / RMS (above; the look-ahead is fixed at 5 ms) |
 
 Double-click a control to type a value; Alt/Option-click returns it to its default. The latency is
-the same for every model, slot and quality, so switching never moves the timing.
+the same for every model, slot and quality, so switching never moves the timing: 888 samples at 44.1 kHz,
+926 at 48 kHz (each slot's oversampling filters and fixed delay, with CLEAN's 5 ms look-ahead in both).
 
 ## Building
 

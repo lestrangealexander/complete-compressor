@@ -96,7 +96,7 @@ struct M1176Tuning
 /** UREI 1176LN Rev D (Blackface), from its circuit: the FET cell with its LN bootstrap and gate drive, the
     sidechain's ratio network, rectifier and C22 timing (with the gate's fast half and slow half), the
     preamp, the class A line amp, transformers and the gain-reduction meter's own FET. Runs at the model
-    rate; output delayed by kModelDelay * factor samples. */
+    rate; output delayed by modelDelayFor (rate / factor) * factor samples. */
 class M1176 final : public Model
 {
 public:

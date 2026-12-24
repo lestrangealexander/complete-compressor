@@ -31,12 +31,15 @@ def render(x, fs, **kw):
     return y, out
 
 
-def _latency():
-    _, out = render(np.zeros((64, 2)), 48000, a='off', b='off')
-    return int(out.split('latency ')[1].split()[0])
+_LATS = {}
 
 
-LAT = _latency()
+def latat(fs):
+    """The plug-in's latency at a rate (446 samples plus 2 x 5 ms of CLEAN's look-ahead, so it varies with the rate)."""
+    if fs not in _LATS:
+        _, out = render(np.zeros((64, 2)), fs, a='off', b='off')
+        _LATS[fs] = int(out.split('latency ')[1].split()[0])
+    return _LATS[fs]
 
 
 def vu_amp(dbvu, cal=-18.0):
@@ -57,8 +60,8 @@ def latency():
         rng = np.random.default_rng(1)
         x = rng.normal(0, 0.05, (n, 2)).astype(np.float32).astype(np.float64)
         y, _ = render(x, fs, a='off', b='off', ag=0, keeplatency=1)
-        d = np.max(np.abs(y[LAT:, :] - x[:n - LAT, :]))
-        ok &= check(f'{fs} Hz, slots off', d < 1e-6, f'output = input delayed by exactly {LAT} samples (max diff {d:.3g})')
+        d = np.max(np.abs(y[latat(fs):, :] - x[:n - latat(fs), :]))
+        ok &= check(f'{fs} Hz, slots off', d < 1e-6, f'output = input delayed by exactly {latat(fs)} samples (max diff {d:.3g})')
         for q in (0, 1, 2):
             x = np.zeros((n, 2)); x[n // 4, :] = 0.01
             y, _ = render(x, fs, pr=0, ag=0, quality=q, keeplatency=1)
@@ -68,8 +71,8 @@ def latency():
             ph = np.unwrap(np.angle(H[sel] / X[sel]))
             gd = -np.polyfit(2 * np.pi * f[sel], ph, 1)[0] * fs
             k16 = np.argmin(np.abs(f - 16000))
-            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * LAT / fs)))
-            us = (gd - LAT) / fs * 1e6
+            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * latat(fs) / fs)))
+            us = (gd - latat(fs)) / fs * 1e6
             ok &= check(f'{fs} Hz q{q} LA2A', -1.0 < us < 8.0 and abs(ph16) < 3.0, f'{gd:.3f} samples: {us:+.1f} us from the transformers; phase at 16 kHz {ph16:+.1f} deg')
     return ok
 
@@ -269,10 +272,10 @@ def latency76():
             ph = np.unwrap(np.angle(H[sel] / X[sel]))
             gd = -np.polyfit(2 * np.pi * f[sel], ph, 1)[0] * fs
             k16 = np.argmin(np.abs(f - 16000))
-            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * LAT / fs)))
+            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * latat(fs) / fs)))
             k30 = np.argmin(np.abs(f - 30))
-            ph30 = np.degrees(np.angle(H[k30] / X[k30] * np.exp(2j * np.pi * f[k30] * LAT / fs)))
-            us = (gd - LAT) / fs * 1e6
+            ph30 = np.degrees(np.angle(H[k30] / X[k30] * np.exp(2j * np.pi * f[k30] * latat(fs) / fs)))
+            us = (gd - latat(fs)) / fs * 1e6
             ok &= check(f'{fs} Hz q{q}', -1.0 < us < 8.0 and abs(ph16) < 3.0 and abs(ph30) < 3.0,
                         f'{gd:.3f} samples: {us:+.1f} us; phase at 30 Hz {ph30:+.2f} deg, at 16 kHz {ph16:+.1f} deg')
     return ok
@@ -485,8 +488,8 @@ def latency3a():
             ph = np.unwrap(np.angle(H[sel] / X[sel]))
             gd = -np.polyfit(2 * np.pi * f[sel], ph, 1)[0] * fs
             k16 = np.argmin(np.abs(f - 16000))
-            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * LAT / fs)))
-            us = (gd - LAT) / fs * 1e6
+            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * latat(fs) / fs)))
+            us = (gd - latat(fs)) / fs * 1e6
             ok &= check(f'{fs} Hz q{q}', -1.0 < us < 8.0 and abs(ph16) < 3.0, f'{gd:.3f} samples: {us:+.1f} us; phase at 16 kHz {ph16:+.1f} deg')
     return ok
 
@@ -668,8 +671,8 @@ def latencytg():
             ph = np.unwrap(np.angle(H[sel] / X[sel]))
             gd = -np.polyfit(2 * np.pi * f[sel], ph, 1)[0] * fs
             k16 = np.argmin(np.abs(f - 16000))
-            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * LAT / fs)))
-            us = (gd - LAT) / fs * 1e6
+            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * latat(fs) / fs)))
+            us = (gd - latat(fs)) / fs * 1e6
             ok &= check(f'{fs} Hz q{q}', -1.0 < us < 2.0 and abs(ph16) < 1.0, f'{gd:.3f} samples: {us:+.2f} us; phase at 16 kHz {ph16:+.2f} deg')
     return ok
 
@@ -898,8 +901,8 @@ def _latency_of(model, quiet, usMax=2.0):
             ph = np.unwrap(np.angle(H[sel] / X[sel]))
             gd = -np.polyfit(2 * np.pi * f[sel], ph, 1)[0] * fs
             k16 = np.argmin(np.abs(f - 16000))
-            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * LAT / fs)))
-            us = (gd - LAT) / fs * 1e6
+            ph16 = np.degrees(np.angle(H[k16] / X[k16] * np.exp(2j * np.pi * f[k16] * latat(fs) / fs)))
+            us = (gd - latat(fs)) / fs * 1e6
             ok &= check(f'{fs} Hz q{q}', -1.0 < us < usMax and abs(ph16) < 1.0, f'{gd:.3f} samples: {us:+.2f} us; phase at 16 kHz {ph16:+.2f} deg')
     return ok
 
@@ -1215,7 +1218,7 @@ def thdcl():
 def aliascl():
     print('alias (CLEAN): worst non-harmonic component re the tone; heavy, fast settings')
     return _alias_of(CL, ((0, dict(cthrd=-40, cratio=100, catt=0.1, crel=10)), (0, dict(cthrd=-30, cratio=4, catt=1, crel=50, cdet=1)),
-                          (6, dict(cthrd=-36, cratio=8, catt=0.1, crel=10, clook=0.8))), '')
+                          (6, dict(cthrd=-36, cratio=8, catt=0.1, crel=10, cknee=0))), '')
 
 
 def clickscl():
@@ -1223,7 +1226,7 @@ def clickscl():
     base = dict(cthrd=-30, cratio=4)
     return _clicks_of(CL, (('INPUT 0 -> +12', 'cin=12'), ('THRESHOLD -30 -> -50', 'cthrd=-50'), ('RATIO 4 -> inf', 'cratio=100'),
                            ('ATTACK 10 -> 0.1 ms', 'catt=0.1'), ('RELEASE 200 -> 10 ms', 'crel=10'), ('KNEE 6 -> 0', 'cknee=0'),
-                           ('LOOKAHEAD 0 -> 0.8 ms', 'clook=0.8'), ('PEAK -> RMS', 'cdet=1'), ('slot A CLEAN -> LA2A', 'a=la2a'),
+                           ('PEAK -> RMS', 'cdet=1'), ('slot A CLEAN -> LA2A', 'a=la2a'),
                            ('quality STD -> HQ', 'quality=2'), ('STEREO LINK -> DUAL', 'stereo=1'), ('SC HPF off -> 200 Hz', 'schpf=200'),
                            ('AG off', 'ag=0')), base)
 

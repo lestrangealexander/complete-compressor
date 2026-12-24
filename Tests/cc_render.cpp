@@ -11,7 +11,7 @@
 //           thdtg (0/1)  hightg (0 LOW, 1 HIGH)
 //       670: in670 (1..21)  thr670 (0..10)  tc670 (1..6)  dc670 (0..10)
 //       33609: lthr (1..23)  lrec (1..6)  lfast  lim  cthr (1..16)  ratio (1..5)  crec (1..6)  gain (0..10)  comp
-//       clean: cin (dB)  cthrd (dBFS)  cratio  catt (ms)  crel (ms)  cknee (dB)  clook (ms)  cdet (0 PEAK, 1 RMS)
+//       clean: cin (dB)  cthrd (dBFS)  cratio  catt (ms)  crel (ms)  cknee (dB)  cdet (0 PEAK, 1 RMS)
 //       quality=0|1|2  render=0|1  mix out ag delta bypass stereo=0|1|2  schpf  extkey  cal  block
 //       aghold=<dB>  (start auto gain locked at this residual)   gainsched=<sec>:<key>=<value> (change mid-file)
 #include "../Source/engine/Engine.h"
@@ -168,7 +168,7 @@ EngineParams paramsFrom (const std::map<std::string, std::string>& kv)
             auto& vc = p.slotParams[s][(int) ModelId::Clean].ch[c];
             vc = clean::defaults();
             // "cthr" is the 33609's compressor threshold too: CLEAN reads "cthrd" (dBFS)
-            const char* ckeys[clean::NumParams] = { "cin", "cthrd", "cratio", "catt", "crel", "cknee", "clook", "cdet" };
+            const char* ckeys[clean::NumParams] = { "cin", "cthrd", "cratio", "catt", "crel", "cknee", "cdet" };
             for (int k = 0; k < clean::NumParams; ++k) vc[(size_t) k] = get (ckeys[k], vc[(size_t) k]);
         }
     }
@@ -263,7 +263,7 @@ int main (int argc, char** argv)
                 p.slotModel[0] = ModelId::Clean; run (60);
                 for (auto& sp : p.slotParams[0][(int) ModelId::Clean].ch)
                 {
-                    sp[clean::Detector] = 1.0f - sp[clean::Detector]; sp[clean::Lookahead] = 0.8f - sp[clean::Lookahead];
+                    sp[clean::Detector] = 1.0f - sp[clean::Detector];
                     sp[clean::Attack] = sp[clean::Attack] < 1.0f ? 30.0f : 0.1f; sp[clean::Release] = sp[clean::Release] < 100.0f ? 1500.0f : 20.0f;
                     sp[clean::Ratio] = sp[clean::Ratio] < 50.0f ? clean::kRatioInf : 2.0f; sp[clean::Threshold] = -40.0f;
                 }
@@ -346,7 +346,7 @@ int main (int argc, char** argv)
         sched[rest.substr (0, eq)] = rest.substr (eq + 1);
     }
 
-    const size_t n = in.frames(), lat = (size_t) Engine::latencySamples();
+    const size_t n = in.frames(), lat = (size_t) Engine::latencySamplesFor ((double) in.rate);
     const bool keepLatency = num (kv, "keeplatency", 0.0) > 0.5;
     wav::Audio out;
     out.rate = in.rate;

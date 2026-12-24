@@ -1,6 +1,8 @@
 // Complete Compressor engine — what every hardware model provides
 #pragma once
 
+#include <cmath>
+
 #include <array>
 
 namespace cc
@@ -38,12 +40,19 @@ struct SharedParams
     bool extKey = false;      // the detector listens to the host's sidechain input
     bool linked = true;       // one detector for both channels (STEREO on LINK)
     float calDbfs = -18.0f;   // the calibration (dBFS at 0 VU), for a model that reads levels in dBFS (CLEAN)
+    bool autoGain = true;     // AG on (CLEAN then makes up its own reduction; auto gain learns the rest)
 };
 
-/** Base-rate samples of linear-phase delay every model adds (its transformers' high-frequency roll-off,
-    done without phase shift, and the extra oversampling around a clipping stage); a model that needs
-    less pads up to it, so every model has the same latency. */
+/** Base-rate samples of linear-phase delay the hardware models use (their transformers' high-frequency
+    roll-off, done without phase shift, and the extra oversampling around a clipping stage). */
 inline constexpr int kModelDelay = 40;
+/** How far ahead CLEAN sees: every model's delay is this much longer, so the latency never depends on the model. */
+inline constexpr double kLookaheadSeconds = 0.005;
+/** CLEAN's look-ahead at a session rate, in base-rate samples. */
+inline int lookaheadFor (double sessionRate) noexcept { return (int) std::lround (kLookaheadSeconds * sessionRate); }
+/** Base-rate samples every model delays its output by at a session rate: the hardware's 40 and CLEAN's
+    look-ahead. A model that needs less pads up to it, so every model has the same latency. */
+inline int modelDelayFor (double sessionRate) noexcept { return kModelDelay + lookaheadFor (sessionRate); }
 
 /** Volts at the hardware's line level: 0 VU = +4 dBu = 1.228 V RMS. */
 inline constexpr float kZeroVuVolts = 1.2276f;
@@ -55,8 +64,8 @@ public:
     virtual ~Model() = default;
 
     /** Allocates; `rate` is the oversampled rate the model runs at, `factor` the oversampling factor,
-        `quality` ECO, STD or HQ (0..2). The model must delay its output by exactly kModelDelay * factor
-        samples at that rate. */
+        `quality` ECO, STD or HQ (0..2). The model must delay its output by exactly
+        modelDelayFor (rate / factor) * factor samples at that rate. */
     virtual void prepare (double rate, int factor, int quality, int maxBlock) = 0;
     /** Called off the audio thread before prepare: does everything prepare might need at any quality
         (designs, the largest buffers), so a quality change later on the audio thread allocates nothing. */

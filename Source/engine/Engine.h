@@ -3,7 +3,7 @@
 //   input -> (to volts at the calibration level) -> [M/S encode] -> slot A -> slot B -> [M/S decode]
 //   -> (back to digital) -> auto gain -> OUTPUT -> MIX against the delayed dry input -> DELTA -> BYPASS
 //
-// Latency: two slots of Oversampler::kLatency each, always.
+// Latency: two slots of Slot::latencyFor each, always.
 #pragma once
 
 #include "AutoGain.h"
@@ -42,7 +42,10 @@ public:
     /** In place. key: the host's sidechain input (may be null; keyCh 1 or 2). */
     void process (float* const* io, int numCh, int n, const float* const* key = nullptr, int keyCh = 0) noexcept;
 
-    static constexpr int latencySamples() noexcept { return 2 * Slot::kLatency; }
+    /** The plug-in's latency at a session rate: two slots, always (446 samples and 2 x 5 ms of CLEAN's
+        look-ahead: 888 at 44.1 kHz, 926 at 48 kHz). */
+    static int latencySamplesFor (double sessionRate) noexcept { return 2 * Slot::latencyFor (sessionRate); }
+    int latencySamples() const noexcept { return latencySamplesFor (rate); }
 
     // meters and state for the editor (read from any thread)
     float inputMeanSquare() const noexcept { return meterIn.load(); }

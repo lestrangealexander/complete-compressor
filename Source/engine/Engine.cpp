@@ -43,7 +43,7 @@ void Engine::prepare (double sampleRate, int maxBlk, int numChannels)
         agBuf[c].assign ((size_t) maxBlock, 0.0f);
     }
     for (auto& g : staticDb) g.assign ((size_t) maxBlock, 0.0f);
-    for (auto& d : compDelayA) d.setLength (Slot::kLatency);
+    for (auto& d : compDelayA) d.setLength (Slot::latencyFor (rate));
     for (auto* r : { &mixRamp, &outRamp, &deltaRamp, &bypassRamp, &agRamp })
         r->prepare (rate, 0.02);
     gateRamp.prepare (rate, 0.015);
@@ -131,6 +131,7 @@ void Engine::setParams (const EngineParams& p) noexcept
     sh.extKey = p.extKey;
     sh.linked = p.stereo == StereoMode::Link;
     sh.calDbfs = p.calibrationDbfs;
+    sh.autoGain = p.autoGain;
     for (int s = 0; s < 2; ++s)
     {
         slots[s].request (p.slotModel[s], q);
@@ -201,7 +202,7 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
         calActive = params.calibrationDbfs;
         for (auto& s : slots) s.reset();
         gate = Gate::Settling;
-        settleLeft = 2 * Slot::kLatency + 1;
+        settleLeft = latencySamples() + 1;
     }
     else if (gate == Gate::Settling)
     {
@@ -260,13 +261,8 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
         }
     }
     for (auto& s : slots) s.process (w, k[0] != nullptr ? k : nullptr, numCh, n);
-    if (ms)
-        for (int i = 0; i < n; ++i)
-        {
-            const float m = w[0][i], s = w[1][i];
-            w[0][i] = m + s;
-            w[1][i] = m - s;
-        }
+    // in M/S the slots' channels are mid and side, and so are their static gains: every per-channel gain below
+    // is applied to mid and side, and only then is the signal turned back into left and right
 
     // static compensation (the models' makeup and gain structure, per channel); auto gain learns the rest
     // from what is left, and keeps learning with AG off so it is ready when switched on
@@ -293,6 +289,13 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
             agBuf[c][(size_t) i] = w[c][i] * lastStaticGain[c];
         }
     }
+    if (ms)
+        for (int i = 0; i < n; ++i)
+        {
+            const float m = agBuf[0][(size_t) i], sd = agBuf[1][(size_t) i];
+            agBuf[0][(size_t) i] = m + sd;
+            agBuf[1][(size_t) i] = m - sd;
+        }
     if (numCh == 1)
         for (int i = 0; i < n; ++i) compDelayA[1].process (slots[0].compensationDb (1)[i]);
     const float* dp[2] = { dry[0].data(), dry[numCh > 1 ? 1 : 0].data() };
@@ -319,6 +322,15 @@ void Engine::runChunk (float* const* io, int numCh, int n, const float* const* k
             const float comp = lastTotalGain[c];
             const float g = fromVolts + a * (comp - fromVolts);   // AG fades in and out
             processedBuf[c] = w[c][i] * g * outG;
+        }
+        if (ms)
+        {
+            const float m = processedBuf[0], sd = processedBuf[1];
+            processedBuf[0] = m + sd;
+            processedBuf[1] = m - sd;
+        }
+        for (int c = 0; c < numCh; ++c)
+        {
             peakDry = std::max (peakDry, (double) std::abs (dry[c][(size_t) i]));
             peakOut = std::max (peakOut, (double) std::abs (processedBuf[c]));
         }

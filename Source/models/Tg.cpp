@@ -299,8 +299,8 @@ void Tg::rebuildFilters()
         if (maxBlock > capBlock) c.traj.assign ((size_t) maxBlock, 0.0f);
         c.inFir.setTaps (hit->in, std::max (maxBlock, capBlock));
         c.outFir.setTaps (hit->out, std::max (maxBlock, capBlock));
-        c.padOut.setLength (std::max (0, kModelDelay * factor - inDelay - outDelay));
-        c.trajDelay.setLength (std::max (0, kModelDelay * factor - inDelay));
+        c.padOut.setLength (std::max (0, modelDelayFor (rate / factor) * factor - inDelay - outDelay));
+        c.trajDelay.setLength (std::max (0, modelDelayFor (rate / factor) * factor - inDelay));
     }
     capBlock = std::max (capBlock, maxBlock);
 }

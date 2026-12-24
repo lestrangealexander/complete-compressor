@@ -305,7 +305,7 @@ void M1176::prepareAll (double sessionRate, int maxSessionBlock)
 {
     int most = 0;   // the padding at the highest quality's factor: a later quality change allocates nothing
     for (int q = 0; q < kNumQualities; ++q) most = std::max (most, factorIndexFor (ModelId::M1176, q, sessionRate));
-    for (auto& c : ch) { c.pad.setLength (kModelDelay << most); c.trajDelay.setLength (kModelDelay << most); }
+    for (auto& c : ch) { c.pad.setLength (modelDelayFor (sessionRate) << most); c.trajDelay.setLength (modelDelayFor (sessionRate) << most); }
     ensureBuffers (maxSessionBlock << most);
     if (! curvesBuilt)
     {
@@ -385,8 +385,8 @@ void M1176::prepare (double r, int f, int quality, int maxBlock)
     }
     for (auto& c : ch)
     {
-        c.pad.setLength (kModelDelay * factor - (kHalf - 1));   // the look-ahead is part of the model's delay
-        c.trajDelay.setLength (kModelDelay * factor - (kHalf - 1));
+        c.pad.setLength (modelDelayFor (rate / factor) * factor - (kHalf - 1));   // the look-ahead is part of the model's delay
+        c.trajDelay.setLength (modelDelayFor (rate / factor) * factor - (kHalf - 1));
         c.inHp.setHighPass (0.1, rate);
         c.lineResHp.setHighPass (5.0, rate);
         c.cellResHp.setHighPass (5.0, rate);

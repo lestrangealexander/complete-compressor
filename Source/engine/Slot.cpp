@@ -61,14 +61,14 @@ void Slot::prepare (double sessionRate, int maxBlk)
             osBuf[s][c].assign ((size_t) maxBlock << 4, 0.0f);
             keyBuf[s][c].assign ((size_t) maxBlock << 4, 0.0f);
         }
-        dry[c].setLength (kLatency);
+        dry[c].setLength (latency());
         dryBuf[c].assign ((size_t) maxBlock, 0.0f);
         outA[c].assign ((size_t) maxBlock, 0.0f);
         outB[c].assign ((size_t) maxBlock, 0.0f);
         comp[c].assign ((size_t) maxBlock, 0.0f);
         for (int s = 0; s < 2; ++s)
         {
-            trajDelay[s][c].setLength (kLatency);   // the longest it will be
+            trajDelay[s][c].setLength (latency());   // the longest it will be
             trajBase[s][c].assign ((size_t) maxBlock, 0.0f);
         }
     }

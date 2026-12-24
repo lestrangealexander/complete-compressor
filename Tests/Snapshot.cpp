@@ -115,7 +115,8 @@ int main (int argc, char** argv)
 
     set (ParamIDs::slotParam (0, "la2a", "pr"), 70.0f);   // some gain reduction on the test programme
     check (ed->getWidth() == 1000 && ed->getHeight() == 784, "editor is 1000 x 784 at 100 %");
-    check (proc.getLatencySamples() == cc::Engine::latencySamples(), "latency reported to the host");
+    check (proc.getLatencySamples() == cc::Engine::latencySamplesFor (48000.0), "latency reported to the host ("
+                                                                               + juce::String (proc.getLatencySamples()) + " samples at 48 kHz)");
     shoot ("cc_la2a.png");
     check (proc.getEngine().gainReductionDb (0) > 1.0f, "the LA2A compresses the test programme (GR "
                                                          + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
@@ -168,12 +169,12 @@ int main (int argc, char** argv)
         check (juce::roundToInt (get (ParamIDs::slotParam (0, "tg", "mode"))) == 0, "COMP 1 selects compress mode");
         check (knobText (tgRel).contains ("1.2 s"), "... and RELEASE then reads COMP 1's time (" + knobText (tgRel) + ")");
         if (tgMode != nullptr) { tgMode->pick (2); pump (30); }
-        if (auto* thd = pill ("THD")) { click (*thd); pump (30); }
-        check (get (ParamIDs::slotParam (0, "tg", "thd")) > 0.5f, "THD engages THD mode");
+        if (auto* thd = pill ("DRIVE ONLY")) { click (*thd); pump (30); }
+        check (get (ParamIDs::slotParam (0, "tg", "thd")) > 0.5f, "DRIVE ONLY engages the unit's THD mode");
         for (int i = 0; i < 40; ++i) { runAudio (4); pump (5); }
-        check (proc.getEngine().gainReductionDb (0) < 0.5f, "THD mode: the limiter lets go at its release time (GR "
+        check (proc.getEngine().gainReductionDb (0) < 0.5f, "DRIVE ONLY: the limiter lets go at its release time (GR "
                                                               + juce::String (proc.getEngine().gainReductionDb (0), 2) + " dB)");
-        if (auto* thd = pill ("THD")) { click (*thd); pump (30); }
+        if (auto* thd = pill ("DRIVE ONLY")) { click (*thd); pump (30); }
         if (auto* hi = segWith ("LOW")) { hi->pick (1); pump (30); }
         check (juce::roundToInt (get (ParamIDs::slotParam (0, "tg", "high"))) == 1, "HIGH sets the TG's input gain toggle");
         check (juce::roundToInt (get (ParamIDs::slotParam (0, "la2a", "voice"))) == 0, "... and leaves the LA2A's voice alone");
@@ -225,7 +226,8 @@ int main (int argc, char** argv)
     check (knobText (knobAt (250.0f, 566.0f)) == "4:1", "RATIO reads 4:1 (" + knobText (knobAt (250.0f, 566.0f)) + ")");
     check (knobText (knobAt (110.0f, 688.0f)) == "10 ms", "ATTACK reads 10 ms (" + knobText (knobAt (110.0f, 688.0f)) + ")");
     check (knobText (knobAt (250.0f, 688.0f)) == "200 ms", "RELEASE reads 200 ms (" + knobText (knobAt (250.0f, 688.0f)) + ")");
-    check (knobText (knobAt (570.0f, 566.0f)) == "OFF", "LOOKAHEAD reads OFF");
+    check (knobAt (570.0f, 566.0f) == nullptr && knobAt (500.0f, 566.0f) != nullptr && knobAt (500.0f, 566.0f)->getName() == "KNEE",
+           "no LOOKAHEAD knob; KNEE in the middle of SHAPE");
     if (auto* r = knobAt (250.0f, 566.0f)) { r->slider.setValue (cc::clean::kRatioInf, juce::sendNotificationSync); pump (30); }
     check (get (ParamIDs::slotParam (0, "clean", "ratio")) >= cc::clean::kRatioInf - 0.01f, juce::String::fromUTF8 ("RATIO turns to \xe2\x88\x9e:1 (")
                                                                                               + knobText (knobAt (250.0f, 566.0f)) + ")");

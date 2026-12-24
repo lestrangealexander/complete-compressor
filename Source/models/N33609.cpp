@@ -204,8 +204,8 @@ void N33609::rebuildFilters()
         c.scHp.prepare (rate, rate);
         if (maxBlock > capBlock) c.traj.assign ((size_t) maxBlock, 0.0f);
         c.outFir.setTaps (hit->out, std::max (maxBlock, capBlock));
-        c.padOut.setLength (std::max (0, kModelDelay * factor - outDelay));
-        c.trajDelay.setLength (std::max (0, kModelDelay * factor));
+        c.padOut.setLength (std::max (0, modelDelayFor (rate / factor) * factor - outDelay));
+        c.trajDelay.setLength (std::max (0, modelDelayFor (rate / factor) * factor));
     }
     capBlock = std::max (capBlock, maxBlock);
 }

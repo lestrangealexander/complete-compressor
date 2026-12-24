@@ -172,9 +172,9 @@ void La3a::rebuildFilters()
         }
         c.outFir.setTaps (hit->out, std::max (maxBlock, capBlock));
         c.xsFir.setTaps (hit->xs, std::max (maxBlock, capBlock));
-        c.padOut.setLength (std::max (0, kModelDelay * factor - firDelay));
+        c.padOut.setLength (std::max (0, modelDelayFor (rate / factor) * factor - firDelay));
         c.kDelay.setLength (firDelay);
-        c.trajDelay.setLength (kModelDelay * factor);
+        c.trajDelay.setLength (modelDelayFor (rate / factor) * factor);
     }
     capBlock = std::max (capBlock, maxBlock);
     hfBuilt = -1.0;

@@ -50,7 +50,8 @@ int main (int argc, char** argv)
     }
     // undo the model's padding delay
     FILE* o = std::fopen (argv[8], "wb");
-    std::fwrite (x.data() + kModelDelay, 4, x.size() - kModelDelay, o);
+    const size_t pad = (size_t) modelDelayFor (rate);   // factor 1: the probe's rate is the session's
+    std::fwrite (x.data() + pad, 4, x.size() - pad, o);
     std::fclose (o);
     std::string g = std::string (argv[8]) + ".gr";
     o = std::fopen (g.c_str(), "wb");

@@ -8,7 +8,7 @@
 //             la3a: pr gain mode range hf
 //             tg: in out att rel mode thd high
 //             670: in thr tc dc      33609: lthr lrec lfast lim cthr ratio crec gain comp
-//             clean: in thr ratio att rel knee look det
+//             clean: in thr ratio att rel knee det
 //             any:  schpf mix out
 #include "../Source/engine/Engine.h"
 #include "../Source/models/La2a.h"
@@ -44,7 +44,6 @@ Range rangeOf (const std::string& m, const std::string& k)
         if (k == "att") return { 0.1, 100.0 };
         if (k == "rel") return { 10.0, 2000.0 };
         if (k == "knee") return { 0.0, 12.0 };
-        if (k == "look") return { 0.0, clean::kMaxLookaheadMs };
         return { 0.0, 1.0 };
     }
     if (m == "670")
@@ -100,7 +99,7 @@ void apply (EngineParams& p, const std::string& m, const std::string& k, double 
     }
     if (m == "clean")
     {
-        const char* keys[clean::NumParams] = { "in", "thr", "ratio", "att", "rel", "knee", "look", "det" };
+        const char* keys[clean::NumParams] = { "in", "thr", "ratio", "att", "rel", "knee", "det" };
         for (auto& ch : p.slotParams[0][(int) ModelId::Clean].ch)
             for (int i = 0; i < clean::NumParams; ++i)
                 if (k == keys[i]) ch[(size_t) i] = (float) (k == "det" ? std::round (v) : v);
@@ -213,7 +212,7 @@ int main (int argc, char** argv)
     const size_t total = std::min (frames, (size_t) (fs * 34.0));
     // the dry reference is the input delayed by the plug-in's latency
     std::vector<float> dryL (frames + 4096, 0.0f);
-    for (size_t i = 0; i < frames; ++i) dryL[i + (size_t) Engine::latencySamples()] = std::max (std::abs (prog[2 * i]), std::abs (prog[2 * i + 1]));
+    for (size_t i = 0; i < frames; ++i) dryL[i + (size_t) e.latencySamples()] = std::max (std::abs (prog[2 * i]), std::abs (prog[2 * i + 1]));
     for (size_t pos = 0; pos + block <= total; pos += block)
     {
         const double t = (double) pos / fs;
