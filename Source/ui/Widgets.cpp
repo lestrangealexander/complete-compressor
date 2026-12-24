@@ -37,7 +37,8 @@ void TapeLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
     const bool bipolar = (bool) pr.getWithDefault ("bipolar", false);
     const float cx = (float) x + (float) w * 0.5f, cy = (float) y + (float) h * 0.5f;
     const float a0 = -135.0f, a1 = 135.0f, av = a0 + (a1 - a0) * pos;
-    const float rr = bodyR + ringW * 0.5f + std::max (4.0f, bodyR * 0.06f);
+    // the track's radius: given (the v2 faceplate's knobs), or just outside the body
+    const float rr = pr.contains ("trackR") ? (float) pr["trackR"] : bodyR + ringW * 0.5f + std::max (4.0f, bodyR * 0.06f);
 
     g.setColour (col::salmonDk);
     strokeRound (g, arc (cx, cy, rr, a0, a1), ringW);
@@ -64,7 +65,7 @@ void TapeLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
     juce::Path ptr;
     ptr.startNewSubPath (p1);
     ptr.lineTo (p2);
-    strokeRound (g, ptr, std::max (2.6f, bodyR * 0.06f));
+    strokeRound (g, ptr, pr.contains ("pointerW") ? (float) pr["pointerW"] : std::max (2.6f, bodyR * 0.06f));
 }
 
 juce::Font TapeLookAndFeel::getPopupMenuFont() { return font (Weight::Medium, 14.0f, 0.4f); }
@@ -341,9 +342,11 @@ void PillButton::paintButton (juce::Graphics& g, bool over, bool down)
     auto body = on ? col::ink : col::white;
     if (! on && (over || down)) body = col::white.interpolatedWith (col::yellow, down ? 0.7f : 0.45f);
     if (on && over) body = col::ink.brighter (0.12f);
-    g.setColour (body);
+    const float alpha = dimmed && ! on ? 0.55f : 1.0f;
+    g.setColour (body.withMultipliedAlpha (alpha));
     g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
-    drawText (g, getButtonText(), b.getCentreX(), b.getCentreY() + size * 0.36f, font (weight, size, spacing), on ? col::white : col::ink);
+    drawText (g, getButtonText(), b.getCentreX(), b.getCentreY() + size * 0.36f, font (weight, size, spacing),
+              (on ? col::white : col::ink).withMultipliedAlpha (dimmed && ! on ? 0.6f : 1.0f));
 }
 
 RoundButton::RoundButton (const juce::String& label, bool toggles, float tSize, float sp)
@@ -370,7 +373,7 @@ void RoundButton::paintButton (juce::Graphics& g, bool over, bool down)
     g.setColour (col::white);
     g.drawEllipse (b.reduced (1.5f), 3.0f);
     drawText (g, getButtonText(), b.getCentreX() + 0.5f, b.getCentreY() + textSize * 0.36f, font (Weight::Bold, textSize, spacing),
-              on ? col::salmon : col::white);
+              on ? col::salmonDk : col::white);
 }
 
 ZoneButton::ZoneButton (const juce::String& label, bool leftHalf, bool withBurger)

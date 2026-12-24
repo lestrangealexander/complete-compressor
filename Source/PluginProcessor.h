@@ -7,8 +7,8 @@
 
 namespace ParamIDs
 {
-inline constexpr const char* modelA = "modelA";            // 1176, LA2A, LA3A, 670, TG, 33609
-inline constexpr const char* modelB = "modelB";            // OFF, 1176, LA2A, LA3A, 670, TG, 33609
+inline constexpr const char* modelA = "modelA";            // 1176, LA2A, LA3A, 670, TG, 33609, CLEAN
+inline constexpr const char* modelB = "modelB";            // OFF, 1176, LA2A, LA3A, 670, TG, 33609, CLEAN
 inline constexpr const char* quality = "quality";          // ECO, STD, HQ (playback)
 inline constexpr const char* renderQuality = "renderQuality";
 inline constexpr const char* calibration = "calibration";  // dBFS RMS of 0 VU
@@ -48,6 +48,9 @@ inline constexpr const char* m670UnitControls[] = { "dc" };
 /** The 33609's controls, all per channel: limiter THRESHOLD (1..23), RECOVERY (1..6), ATTACK FAST, LIMIT IN;
     compressor THRESHOLD (1..16), RATIO (1..5), RECOVERY (1..6), GAIN MAKE-UP (0..10), COMPRESS IN. */
 inline constexpr const char* n33609Controls[] = { "lthr", "lrec", "lfast", "lim", "cthr", "ratio", "crec", "gain", "comp" };
+/** CLEAN's controls, all per channel, in the model's order: INPUT (dB), THRESHOLD (dBFS), RATIO, ATTACK (ms),
+    RELEASE (ms), KNEE (dB), LOOKAHEAD (ms), DETECTOR (PEAK, RMS). */
+inline constexpr const char* cleanControls[] = { "in", "thr", "ratio", "att", "rel", "knee", "look", "det" };
 } // namespace ParamIDs
 
 class CompleteCompressorProcessor final : public juce::AudioProcessor
@@ -132,6 +135,7 @@ private:
         std::atomic<float>* m670[2][2][3] {};   // [slot][channel][INPUT GAIN, THRESHOLD, TIME CONSTANT]
         std::atomic<float>* m670Unit[2][1] {};  // [slot][DC THRESHOLD]
         std::atomic<float>* n33609[2][2][9] {}; // [slot][channel][control, as n33609Controls]
+        std::atomic<float>* clean[2][2][8] {};  // [slot][channel][control, as cleanControls]
     } raw;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CompleteCompressorProcessor)

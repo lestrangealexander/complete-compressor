@@ -130,9 +130,12 @@ public:
     PillButton (const juce::String& label, float textSize = 12.0f, float spacing = 1.4f, Weight w = Weight::SemiBold);
     void paintButton (juce::Graphics&, bool over, bool down) override;
     void setLabel (const juce::String& s) { setButtonText (s); repaint(); }
+    /** Faint (EXT KEY while the host sends no sidechain). */
+    void setDimmed (bool d) { if (d != dimmed) { dimmed = d; repaint(); } }
 private:
     float size, spacing;
     Weight weight;
+    bool dimmed = false;
 };
 
 /** AG and the speed buttons: a 56 px roller with a white ring. On: solid white, salmon letters.

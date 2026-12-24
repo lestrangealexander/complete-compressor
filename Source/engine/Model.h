@@ -6,14 +6,15 @@
 namespace cc
 {
 /** The units, in the order of the model buttons (new units are appended: the numbers are saved in sessions). */
-enum class ModelId : int { M1176 = 0, LA2A = 1, LA3A = 2, M670 = 3, TG = 4, N33609 = 5, Off = 6 };
-inline constexpr int kNumModels = 6;
-inline constexpr const char* kModelNames[kNumModels] = { "1176", "LA2A", "LA3A", "670", "TG", "33609" };
+enum class ModelId : int { M1176 = 0, LA2A = 1, LA3A = 2, M670 = 3, TG = 4, N33609 = 5, Clean = 6, Off = 7 };
+inline constexpr int kNumModels = 7;
+inline constexpr const char* kModelNames[kNumModels] = { "1176", "LA2A", "LA3A", "670", "TG", "33609", "CLEAN" };
 
 /** True for the models built so far (the others are greyed out on the faceplate). */
 inline constexpr bool modelAvailable (ModelId m) noexcept
 {
-    return m == ModelId::LA2A || m == ModelId::M1176 || m == ModelId::LA3A || m == ModelId::TG || m == ModelId::M670 || m == ModelId::N33609;
+    return m == ModelId::LA2A || m == ModelId::M1176 || m == ModelId::LA3A || m == ModelId::TG || m == ModelId::M670 || m == ModelId::N33609
+        || m == ModelId::Clean;
 }
 
 /** A model's own controls, as plain values in the units shown on the faceplate. Each model documents its
@@ -36,6 +37,7 @@ struct SharedParams
     float scHpfHz = 0.0f;     // detector high-pass; 0 = off
     bool extKey = false;      // the detector listens to the host's sidechain input
     bool linked = true;       // one detector for both channels (STEREO on LINK)
+    float calDbfs = -18.0f;   // the calibration (dBFS at 0 VU), for a model that reads levels in dBFS (CLEAN)
 };
 
 /** Base-rate samples of linear-phase delay every model adds (its transformers' high-frequency roll-off,
@@ -108,6 +110,8 @@ inline double targetRateFor (ModelId m, int quality) noexcept
     if (m == ModelId::M670) { constexpr double r[3] = { 176400.0, 176400.0, 352800.0 }; return r[quality]; }
     // the 33609: its limiter charges C14 in pulses at the peaks, and its amplifier meets its rails
     if (m == ModelId::N33609) { constexpr double r[3] = { 176400.0, 176400.0, 352800.0 }; return r[quality]; }
+    // CLEAN: the gain it computes is smooth, but its PEAK detector must see the peaks between samples and a
+    // fast attack's sidebands must stay below the model's Nyquist
     constexpr double r[3] = { 88200.0, 176400.0, 352800.0 };
     return r[quality];
 }

@@ -7,6 +7,7 @@
   the TG: [latencytg] [nulltg] [frtg] [thdtg] [statictg] [timetg] [aliastg] [clickstg] [autogaintg] [cputg] (or alltg)
   the 670: [latencyfc] [nullfc] [frfc] [staticfc] [timefc] [aliasfc] [clicksfc] [autogainfc] [cpufc] (or allfc)
   the 33609: [latencynv] [nullnv] [frnv] [staticnv] [thdnv] [aliasnv] [clicksnv] [autogainnv] [cpunv] (or allnv)
+  CLEAN: [latencycl] [nullcl] [frcl] [staticcl] [thdcl] [aliascl] [clickscl] [autogaincl] [cpucl] (or allcl)
 
 Each check prints its numbers and PASS/FAIL against the spec's bar."""
 import os, subprocess, sys, tempfile
@@ -1140,6 +1141,104 @@ def cpunv():
     return _cpu_of(['a=33609', 'lim=1'])
 
 
+# ---------------------------------------------------------------- CLEAN
+CL = dict(a='clean')
+CLQ = dict(cthrd=0)          # quiet: the threshold at 0 dBFS, nothing reaches it
+
+
+def latencycl():
+    print('latency (CLEAN): group delay 200 Hz - 2 kHz against the reported latency; phase at 16 kHz')
+    return _latency_of(CL, CLQ)
+
+
+def nullcl():
+    print('null (CLEAN): MIX 0 and BYPASS give back the input exactly')
+    return _null_of(CL)
+
+
+def frcl():
+    print('frequency response (CLEAN), nothing compressing: against 1 kHz')
+    return _fr_of(CL, CLQ, (20, 20000), 0.05)
+
+
+def staticcl():
+    print('static curve (CLEAN): a 1 kHz sine held 1 s, output peak against the curve (threshold -20 dBFS)')
+    fs = 48000
+    t = np.arange(int(fs * 1.5)) / fs
+    ok = True
+    for ratio, knee in ((2, 0), (4, 6), (100, 0), (8, 12)):
+        worst = 0.0
+        slope = -1.0 if ratio >= 100 else 1.0 / ratio - 1.0
+        for lv in (-40, -26, -22, -20, -18, -14, -8, -2):
+            x = 10 ** (lv / 20) * np.sin(2 * np.pi * 1000 * t)
+            y, _ = render(np.stack([x, x], 1), fs, ag=0, cthrd=-20, cratio=ratio, cknee=knee, catt=1, crel=50, **CL)
+            got = 20 * np.log10(np.max(np.abs(y[fs // 2:, 0]))) - lv
+            over = lv + 20.0
+            if knee > 0 and abs(2 * over) < knee: want = slope * (over + knee / 2) ** 2 / (2 * knee)
+            else: want = slope * over if over > 0 else 0.0
+            worst = max(worst, abs(got - want))
+        ok &= check(f'ratio {"inf" if ratio >= 100 else ratio}, knee {knee} dB', worst < 0.05, f'worst {worst:.3f} dB off the curve')
+    return ok
+
+
+def _thd_cl(fs, f0, lvl_dbfs, kw, secs=3.0):
+    t = np.arange(int(fs * secs)) / fs
+    x = 10 ** (lvl_dbfs / 20) * np.sin(2 * np.pi * f0 * t)
+    y, out = render(np.stack([x, x], 1), fs, ag=0, **kw, **CL)
+    gr = float(out.split('gr_last ')[1].split()[0])
+    seg = y[int(fs * 1.5):int(fs * 2.5), 0]
+    w = np.kaiser(len(seg), 20.0)
+    S = np.abs(np.fft.rfft(seg * w)); f = np.fft.rfftfreq(len(seg), 1 / fs)
+    def band(fc): return np.sqrt(np.sum(S[np.abs(f - fc) < 6] ** 2))
+    h1 = band(f0)
+    hs = [band(k * f0) for k in range(2, 11) if k * f0 < 20000]
+    return 100 * np.sqrt(np.sum(np.square(hs))) / h1, 20 * np.log10(hs[0] / h1 + 1e-20), 20 * np.log10(hs[1] / h1 + 1e-20), gr
+
+
+def thdcl():
+    print('THD (CLEAN): steady tones about 10 dB over the threshold (all the distortion is the moving gain)')
+    fs = 48000
+    rows = [('1 kHz, RATIO 4, ATT 10 ms, REL 200 ms (default)', 1000, dict(cthrd=-30, cratio=4)),
+            ('100 Hz, defaults', 100, dict(cthrd=-30, cratio=4)),
+            ('100 Hz, ATT 1 ms, REL 50 ms', 100, dict(cthrd=-30, cratio=4, catt=1, crel=50)),
+            ('50 Hz, ATT 1 ms, REL 50 ms', 50, dict(cthrd=-30, cratio=4, catt=1, crel=50)),
+            ('50 Hz, limiter: ATT 0.1 ms, REL 10 ms, RATIO inf', 50, dict(cthrd=-30, cratio=100, catt=0.1, crel=10)),
+            ('1 kHz, limiter: ATT 0.1 ms, REL 10 ms, RATIO inf', 1000, dict(cthrd=-30, cratio=100, catt=0.1, crel=10)),
+            ('100 Hz, RMS, ATT 1 ms, REL 50 ms', 100, dict(cthrd=-30, cratio=4, catt=1, crel=50, cdet=1))]
+    for name, f0, kw in rows:
+        thd, h2, h3, gr = _thd_cl(fs, f0, -20, kw)
+        print(f'  INFO  {name}: THD {thd:.4f}% (H2 {h2:.0f} dB, H3 {h3:.0f} dB), GR {gr:.1f} dB')
+    thd, _, _, _ = _thd_cl(fs, 1000, -20, rows[0][2])
+    return check('1 kHz at the default timing', thd < 0.001, f'{thd:.5f}% (bar 0.001%, -100 dB)')
+
+
+def aliascl():
+    print('alias (CLEAN): worst non-harmonic component re the tone; heavy, fast settings')
+    return _alias_of(CL, ((0, dict(cthrd=-40, cratio=100, catt=0.1, crel=10)), (0, dict(cthrd=-30, cratio=4, catt=1, crel=50, cdet=1)),
+                          (6, dict(cthrd=-36, cratio=8, catt=0.1, crel=10, clook=0.8))), '')
+
+
+def clickscl():
+    print('clicks (CLEAN): settings switched during a 220 Hz tone; the largest second difference stays under 4x its steady value')
+    base = dict(cthrd=-30, cratio=4)
+    return _clicks_of(CL, (('INPUT 0 -> +12', 'cin=12'), ('THRESHOLD -30 -> -50', 'cthrd=-50'), ('RATIO 4 -> inf', 'cratio=100'),
+                           ('ATTACK 10 -> 0.1 ms', 'catt=0.1'), ('RELEASE 200 -> 10 ms', 'crel=10'), ('KNEE 6 -> 0', 'cknee=0'),
+                           ('LOOKAHEAD 0 -> 0.8 ms', 'clook=0.8'), ('PEAK -> RMS', 'cdet=1'), ('slot A CLEAN -> LA2A', 'a=la2a'),
+                           ('quality STD -> HQ', 'quality=2'), ('STEREO LINK -> DUAL', 'stereo=1'), ('SC HPF off -> 200 Hz', 'schpf=200'),
+                           ('AG off', 'ag=0')), base)
+
+
+def autogaincl():
+    print('auto gain (CLEAN): integrated loudness after it settles, against the bypassed signal (bar 0.2 dB)')
+    grid = [dict(cthrd=t, cratio=r, catt=a, cin=i) for t in (-40, -24) for r in (2, 100) for a in (0.3, 30) for i in (-6, 6)]
+    return _autogain_of(CL, grid)
+
+
+def cpucl():
+    print('cpu (CLEAN): one stereo instance, 48 kHz, block 256')
+    return _cpu_of(['a=clean', 'cthrd=-30'])
+
+
 CHECKS = {'latency': latency, 'null': null, 'alias': alias, 'thd': thd, 'clicks': clicks, 'autogain': autogain,
           'latency76': latency76, 'null76': null76, 'alias76': alias76, 'thd76': thd76, 'clicks76': clicks76,
           'autogain76': autogain76, 'cpu76': cpu76,
@@ -1150,7 +1249,9 @@ CHECKS = {'latency': latency, 'null': null, 'alias': alias, 'thd': thd, 'clicks'
           'latencyfc': latencyfc, 'nullfc': nullfc, 'frfc': frfc, 'staticfc': staticfc, 'timefc': timefc, 'aliasfc': aliasfc,
           'clicksfc': clicksfc, 'autogainfc': autogainfc, 'cpufc': cpufc,
           'latencynv': latencynv, 'nullnv': nullnv, 'frnv': frnv, 'staticnv': staticnv, 'thdnv': thdnv, 'aliasnv': aliasnv,
-          'clicksnv': clicksnv, 'autogainnv': autogainnv, 'cpunv': cpunv}
+          'clicksnv': clicksnv, 'autogainnv': autogainnv, 'cpunv': cpunv,
+          'latencycl': latencycl, 'nullcl': nullcl, 'frcl': frcl, 'staticcl': staticcl, 'thdcl': thdcl, 'aliascl': aliascl,
+          'clickscl': clickscl, 'autogaincl': autogaincl, 'cpucl': cpucl}
 
 if __name__ == '__main__':
     names = [a for a in sys.argv[1:] if a in CHECKS]
@@ -1160,6 +1261,7 @@ if __name__ == '__main__':
     elif 'alltg' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('tg')]
     elif 'allfc' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('fc')]
     elif 'allnv' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('nv')]
+    elif 'allcl' in sys.argv[1:]: names = [k for k in CHECKS if k.endswith('cl')]
     names = names or ['latency', 'null']
     allok = True
     for nm in names:

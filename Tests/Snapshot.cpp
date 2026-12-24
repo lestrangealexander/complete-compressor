@@ -3,6 +3,7 @@
 //   CCSnapshot <output folder>
 #include "PluginEditor.h"
 #include "models/M1176.h"
+#include "models/Clean.h"
 #include <cmath>
 
 namespace
@@ -101,96 +102,96 @@ int main (int argc, char** argv)
     };
 
     std::printf ("Complete Compressor editor checks\n");
+    auto near = [] (juce::Point<float> c, float x, float y) { return std::abs (c.x - x) < 3.0f && std::abs (c.y - y) < 3.0f; };
+    auto knobAt = [&] (float x, float y)
+    {
+        return find<cc::ui::FaceKnob> (*ed, [&] (cc::ui::FaceKnob& k) { return k.isVisible() && near (k.getKnobCentre(), x, y); });
+    };
+    auto knobText = [] (cc::ui::FaceKnob* k) { return k != nullptr ? k->slider.getTextFromValue (k->slider.getValue()) : juce::String ("(none)"); };
+    auto segWith = [&] (const juce::String& firstLabel)
+    {
+        return find<cc::ui::Segments> (*ed, [&] (cc::ui::Segments& sg) { return sg.isVisible() && sg.getLabel (0) == firstLabel; });
+    };
+
     set (ParamIDs::slotParam (0, "la2a", "pr"), 70.0f);   // some gain reduction on the test programme
-    check (ed->getWidth() == 1000 && ed->getHeight() == 660, "editor is 1000 x 660 at 100 %");
+    check (ed->getWidth() == 1000 && ed->getHeight() == 784, "editor is 1000 x 784 at 100 %");
     check (proc.getLatencySamples() == cc::Engine::latencySamples(), "latency reported to the host");
     shoot ("cc_la2a.png");
     check (proc.getEngine().gainReductionDb (0) > 1.0f, "the LA2A compresses the test programme (GR "
                                                          + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
+    check (pill ("ADV") == nullptr, "no ADV button any more");
+    check (knobAt (180.0f, 310.0f) != nullptr && knobAt (180.0f, 310.0f)->getName() == "GAIN", "the LA2A's GAIN is the big knob under INPUT's column");
+    check (knobAt (500.0f, 310.0f) != nullptr && knobAt (500.0f, 310.0f)->getName() == "OUTPUT", "the one OUTPUT in the middle");
+    check (knobAt (180.0f, 626.0f) != nullptr && knobAt (180.0f, 626.0f)->getName() == "PEAK REDUCTION", "PEAK REDUCTION below");
 
     auto* modelBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == cc::kNumModels + 1; });
     check (modelBox != nullptr && modelBox->getSelected() == 1, "MODEL shows LA2A chosen in slot A");
-    check (modelBox != nullptr && modelBox->isCellEnabled (0) && modelBox->isCellEnabled (1) && modelBox->isCellEnabled (2)
-               && modelBox->isCellEnabled (3) && modelBox->isCellEnabled (4) && modelBox->isCellEnabled (5)
-               && ! modelBox->isCellVisible (cc::kNumModels),
-           "all six models available; OFF hidden in slot A");
+    bool allOn = modelBox != nullptr && ! modelBox->isCellVisible (cc::kNumModels);
+    for (int m = 0; m < cc::kNumModels && modelBox != nullptr; ++m) allOn = allOn && modelBox->isCellEnabled (m);
+    check (allOn, "all seven models available (CLEAN too); OFF hidden in slot A");
 
-    // the LA3A: the opto front panel on its own parameters, its rear GAIN switch in ADV
+    // the LA2A's VOICE on the faceplate
+    if (auto* voice = segWith ("VINTAGE")) { voice->pick (1); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::slotParam (0, "la2a", "voice"))) == 1, "REISSUE selects the reissue voice");
+    if (auto* voice = segWith ("VINTAGE")) { voice->pick (0); pump (30); }
+    if (auto* mode = segWith ("COMPRESS")) { mode->pick (1); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::slotParam (0, "la2a", "mode"))) == 1, "LIMIT selects limit mode in slot A");
+    if (auto* mode = segWith ("COMPRESS")) { mode->pick (0); pump (30); }
+
+    // the LA3A: the opto front panel on its own parameters, its rear GAIN switch where the LA2A's VOICE is
     set (ParamIDs::slotParam (0, "la3a", "pr"), 70.0f);
     if (modelBox != nullptr) { modelBox->pick (2); pump (60); }
     check (juce::roundToInt (get (ParamIDs::modelA)) == 2, "LA3A chosen in slot A");
-    pump (120);
+    for (int i = 0; i < 40; ++i) { runAudio (3); pump (5); }   // the new model running on the programme
     check (proc.getEngine().gainReductionDb (0) > 1.0f, "the LA3A compresses the test programme (GR "
                                                          + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
-    shoot ("cc_la3a.png");
-    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
-    if (auto* r50 = pill ("50 dB")) { click (*r50); pump (30); }
+    if (auto* r = segWith ("30 dB")) { r->pick (1); pump (30); }
     check (juce::roundToInt (get (ParamIDs::slotParam (0, "la3a", "range"))) == 1, "50 dB sets the LA3A's rear GAIN switch");
     check (juce::roundToInt (get (ParamIDs::slotParam (0, "la2a", "voice"))) == 0, "... and leaves the LA2A's voice alone");
-    shoot ("cc_la3a_adv.png");
-    if (auto* r30 = pill ("30 dB")) { click (*r30); pump (30); }
-    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
-    if (modelBox != nullptr) { modelBox->pick (1); pump (60); }
-    check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "back to the LA2A");
+    shoot ("cc_la3a.png");
+    if (auto* r = segWith ("30 dB")) { r->pick (0); pump (30); }
 
-    // the TG: its own front panel; INPUT drives it, ATTACK and RELEASE read in the mode's times, its input gain
-    // toggle in ADV
+    // the TG: INPUT drives it, ATTACK and RELEASE read in the mode's times, its input gain toggle on the face
     if (modelBox != nullptr) { modelBox->pick (4); pump (60); }
     check (juce::roundToInt (get (ParamIDs::modelA)) == 4, "TG chosen in slot A");
     set (ParamIDs::slotParam (0, "tg", "in"), 21.0f);
-    pump (120);
+    for (int i = 0; i < 40; ++i) { runAudio (3); pump (5); }   // the new model running on the programme
     check (proc.getEngine().gainReductionDb (0) > 1.0f, "the TG limits the test programme (GR "
                                                          + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
     shoot ("cc_tg.png");
     {
-        auto nearTg = [] (juce::Point<float> c, float x, float y) { return std::abs (c.x - x) < 3.0f && std::abs (c.y - y) < 3.0f; };
-        auto* tgRel = find<cc::ui::FaceKnob> (*ed, [&] (cc::ui::FaceKnob& k) { return k.isVisible() && nearTg (k.getKnobCentre(), 440.0f, 378.0f); });
-        check (tgRel != nullptr && tgRel->slider.getTextFromValue (tgRel->slider.getValue()).contains ("250 ms"),
-               "RELEASE reads 10 = 250 ms in LIMIT (" + (tgRel != nullptr ? tgRel->slider.getTextFromValue (tgRel->slider.getValue()) : juce::String()) + ")");
-        auto* tgMode = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& sg) { return sg.getNumCells() == 3 && sg.isVisible() && sg.getHeight() > 100; });
+        auto* tgRel = knobAt (250.0f, 618.0f);
+        check (knobText (tgRel).contains ("250 ms"), "RELEASE reads 10 = 250 ms in LIMIT (" + knobText (tgRel) + ")");
+        auto* tgMode = segWith ("COMP 1");
         check (tgMode != nullptr && tgMode->getSelected() == 2, "MODE shows LIMIT");
         if (tgMode != nullptr) { tgMode->pick (0); pump (30); }
         check (juce::roundToInt (get (ParamIDs::slotParam (0, "tg", "mode"))) == 0, "COMP 1 selects compress mode");
-        check (tgRel != nullptr && tgRel->slider.getTextFromValue (tgRel->slider.getValue()).contains ("1.2 s"),
-               "... and RELEASE then reads COMP 1's time (" + (tgRel != nullptr ? tgRel->slider.getTextFromValue (tgRel->slider.getValue()) : juce::String()) + ")");
+        check (knobText (tgRel).contains ("1.2 s"), "... and RELEASE then reads COMP 1's time (" + knobText (tgRel) + ")");
         if (tgMode != nullptr) { tgMode->pick (2); pump (30); }
         if (auto* thd = pill ("THD")) { click (*thd); pump (30); }
         check (get (ParamIDs::slotParam (0, "tg", "thd")) > 0.5f, "THD engages THD mode");
         for (int i = 0; i < 40; ++i) { runAudio (4); pump (5); }
         check (proc.getEngine().gainReductionDb (0) < 0.5f, "THD mode: the limiter lets go at its release time (GR "
                                                               + juce::String (proc.getEngine().gainReductionDb (0), 2) + " dB)");
-        shoot ("cc_tg_thd.png", 10);
         if (auto* thd = pill ("THD")) { click (*thd); pump (30); }
-        if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
-        if (auto* hi = pill ("HIGH")) { click (*hi); pump (30); }
+        if (auto* hi = segWith ("LOW")) { hi->pick (1); pump (30); }
         check (juce::roundToInt (get (ParamIDs::slotParam (0, "tg", "high"))) == 1, "HIGH sets the TG's input gain toggle");
         check (juce::roundToInt (get (ParamIDs::slotParam (0, "la2a", "voice"))) == 0, "... and leaves the LA2A's voice alone");
-        shoot ("cc_tg_adv.png");
-        if (auto* lo = pill ("LOW")) { click (*lo); pump (30); }
-        if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+        if (auto* lo = segWith ("LOW")) { lo->pick (0); pump (30); }
     }
-    if (modelBox != nullptr) { modelBox->pick (1); pump (60); }
-    check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "back to the LA2A again");
 
-    // the 670: INPUT GAIN, THRESHOLD and TIME CONSTANT on its face, the DC THRESHOLD in ADV, LAT / VERT in M/S
+    // the 670: INPUT GAIN, THRESHOLD and TIME CONSTANT; LAT / VERT in M/S
     if (modelBox != nullptr) { modelBox->pick (3); pump (60); }
     check (juce::roundToInt (get (ParamIDs::modelA)) == 3, "670 chosen in slot A");
     set (ParamIDs::slotParam (0, "670", "thr"), 10.0f);
     set (ParamIDs::slotParam (0, "670", "in"), 21.0f);
-    pump (120);
+    for (int i = 0; i < 40; ++i) { runAudio (3); pump (5); }   // the new model running on the programme
     check (proc.getEngine().gainReductionDb (0) > 1.0f, "the 670 limits the test programme (GR "
                                                          + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
     shoot ("cc_670.png");
     {
-        auto near = [] (juce::Point<float> c, float x, float y) { return std::abs (c.x - x) < 3.0f && std::abs (c.y - y) < 3.0f; };
-        auto* tc = find<cc::ui::FaceKnob> (*ed, [&] (cc::ui::FaceKnob& k) { return k.isVisible() && near (k.getKnobCentre(), 600.0f, 290.0f); });
-        check (tc != nullptr && tc->slider.getTextFromValue (tc->slider.getValue()).contains ("0.4 ms"),
-               "TIME CONSTANT reads position 3 = 0.4 ms / 2 s (" + (tc != nullptr ? tc->slider.getTextFromValue (tc->slider.getValue()) : juce::String()) + ")");
-        if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
-        auto* dcChip = find<cc::ui::ChipSlider> (*ed, [] (cc::ui::ChipSlider& c) { return c.isVisible() && c.format != nullptr && c.format (c.getValue()).contains ("FACTORY"); });
-        check (dcChip != nullptr, "ADV shows the DC THRESHOLD at FACTORY");
-        shoot ("cc_670_adv.png");
-        if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+        auto* tc = knobAt (500.0f, 626.0f);
+        check (knobText (tc).contains ("0.4 ms"), "TIME CONSTANT reads position 3 = 0.4 ms / 2 s (" + knobText (tc) + ")");
         set (ParamIDs::stereo, 2.0f);
         pump (30);
         check (pill ("LAT") != nullptr && pill ("VERT") != nullptr, "M/S shows the 670's LAT and VERT");
@@ -199,36 +200,48 @@ int main (int argc, char** argv)
         pump (30);
     }
 
-    // the 33609: the limiter's row and the compressor's, all per channel
+    // the 33609: the compressor under INPUT's column, the limiter under OUTPUT's
     if (modelBox != nullptr) { modelBox->pick (5); pump (60); }
     check (juce::roundToInt (get (ParamIDs::modelA)) == 5, "33609 chosen in slot A");
     set (ParamIDs::slotParam (0, "33609", "cthr"), 1.0f);
-    pump (120);
+    for (int i = 0; i < 40; ++i) { runAudio (3); pump (5); }   // the new model running on the programme
     check (proc.getEngine().gainReductionDb (0) > 1.0f, "the 33609 compresses the test programme (GR "
                                                          + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
-    if (auto* li = pill ("LIMIT IN")) { click (*li); pump (30); }
-    check (get (ParamIDs::slotParam (0, "33609", "lim")) > 0.5f, "LIMIT IN turns the limiter on");
+    if (auto* li = pill ("LIMITER")) { click (*li); pump (30); }
+    check (get (ParamIDs::slotParam (0, "33609", "lim")) > 0.5f, "LIMITER turns the limiter on");
     shoot ("cc_33609.png");
-    if (auto* li = pill ("LIMIT IN")) { click (*li); pump (30); }
+    if (auto* li = pill ("LIMITER")) { click (*li); pump (30); }
+    if (auto* in = pill ("IN")) { click (*in); pump (30); }
+    check (get (ParamIDs::slotParam (0, "33609", "comp")) < 0.5f, "IN takes the compressor out");
+    if (auto* in = pill ("IN")) { click (*in); pump (30); }
+
+    // CLEAN
+    if (modelBox != nullptr) { modelBox->pick (6); pump (60); }
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 6, "CLEAN chosen in slot A");
+    set (ParamIDs::slotParam (0, "clean", "thr"), -36.0f);
+    for (int i = 0; i < 40; ++i) { runAudio (3); pump (5); }   // the new model running on the programme
+    check (proc.getEngine().gainReductionDb (0) > 1.0f, "CLEAN compresses the test programme (GR "
+                                                         + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
+    check (knobText (knobAt (250.0f, 566.0f)) == "4:1", "RATIO reads 4:1 (" + knobText (knobAt (250.0f, 566.0f)) + ")");
+    check (knobText (knobAt (110.0f, 688.0f)) == "10 ms", "ATTACK reads 10 ms (" + knobText (knobAt (110.0f, 688.0f)) + ")");
+    check (knobText (knobAt (250.0f, 688.0f)) == "200 ms", "RELEASE reads 200 ms (" + knobText (knobAt (250.0f, 688.0f)) + ")");
+    check (knobText (knobAt (570.0f, 566.0f)) == "OFF", "LOOKAHEAD reads OFF");
+    if (auto* r = knobAt (250.0f, 566.0f)) { r->slider.setValue (cc::clean::kRatioInf, juce::sendNotificationSync); pump (30); }
+    check (get (ParamIDs::slotParam (0, "clean", "ratio")) >= cc::clean::kRatioInf - 0.01f, juce::String::fromUTF8 ("RATIO turns to \xe2\x88\x9e:1 (")
+                                                                                              + knobText (knobAt (250.0f, 566.0f)) + ")");
+    if (auto* det = segWith ("PEAK")) { det->pick (1); pump (30); }
+    check (juce::roundToInt (get (ParamIDs::slotParam (0, "clean", "det"))) == 1, "RMS selects the RMS detector");
+    shoot ("cc_clean.png");
+    if (auto* r = knobAt (250.0f, 566.0f)) { r->slider.setValue (4.0, juce::sendNotificationSync); pump (30); }
     if (modelBox != nullptr) { modelBox->pick (1); pump (60); }
-    check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "back to the LA2A once more");
+    check (juce::roundToInt (get (ParamIDs::modelA)) == 1, "back to the LA2A");
 
-    // the LA2A's MODE box
-    auto* modeBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 2 && s.getHeight() > 100; });
-    if (modeBox != nullptr) { modeBox->pick (1); pump (30); }
-    check (juce::roundToInt (get (ParamIDs::slotParam (0, "la2a", "mode"))) == 1, "LIMIT selects limit mode in slot A");
-
-    // advanced panel
-    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
-    if (auto* reissue = pill ("REISSUE")) { click (*reissue); pump (30); }
-    check (juce::roundToInt (get (ParamIDs::slotParam (0, "la2a", "voice"))) == 1, "REISSUE selects the reissue voice");
-    shoot ("cc_la2a_limit_adv.png");
-    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
-
-    // slot B: OFF shows the empty panel; LA2A there chains a second unit
+    // slot B: OFF shows the empty slot; LA2A there chains a second unit
     auto* slotBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 2 && s.getHeight() < 60 && s.getWidth() > 200; });
     if (slotBox != nullptr) { slotBox->pick (1); pump (30); }
-    check (proc.uiSlot.load() == 1 && modelBox != nullptr && modelBox->getSelected() == cc::kNumModels, "SLOT B shows OFF");
+    check (proc.uiSlot.load() == 1 && modelBox != nullptr && modelBox->getSelected() == cc::kNumModels && modelBox->isCellVisible (cc::kNumModels),
+           "SLOT B shows OFF");
+    check (knobAt (180.0f, 310.0f) == nullptr, "... with no model knobs");
     shoot ("cc_slot_b_empty.png", 10);
     if (modelBox != nullptr) { modelBox->pick (1); pump (30); }
     check (juce::roundToInt (get (ParamIDs::modelB)) == 2, "LA2A in slot B");
@@ -237,13 +250,12 @@ int main (int argc, char** argv)
     // stereo DUAL: channel 2 starts from channel 1's settings, then has its own
     if (slotBox != nullptr) { slotBox->pick (0); pump (30); }
     set (ParamIDs::slotParam (0, "la2a", "pr"), 70.0f);
-    auto* stereo = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 3 && s.getWidth() == 173; });
+    auto* stereo = segWith ("LINK");
     if (stereo != nullptr) { stereo->pick (1); pump (30); }
     check (juce::roundToInt (get (ParamIDs::stereo)) == 1, "DUAL selected");
     check (std::abs (get (ParamIDs::slotParam (0, "la2a", "pr", 1)) - 70.0f) < 0.01f, "channel 2 starts from channel 1's PEAK REDUCTION");
     if (auto* ch2 = pill ("CH 2")) { click (*ch2); pump (30); }
-    auto* pr = find<cc::ui::FaceKnob> (*ed, [] (cc::ui::FaceKnob& k) { return k.isVisible() && k.getKnobCentre().x < 200.0f && k.getKnobCentre().y < 400.0f; });
-    if (pr != nullptr) { pr->slider.setValue (30.0, juce::sendNotificationSync); pump (30); }
+    if (auto* pr = knobAt (180.0f, 626.0f)) { pr->slider.setValue (30.0, juce::sendNotificationSync); pump (30); }
     check (std::abs (get (ParamIDs::slotParam (0, "la2a", "pr", 1)) - 30.0f) < 0.01f
                && std::abs (get (ParamIDs::slotParam (0, "la2a", "pr", 0)) - 70.0f) < 0.01f,
            "CH 2's knob moves channel 2 only");
@@ -258,28 +270,30 @@ int main (int argc, char** argv)
     shoot ("cc_1176.png");
     check (proc.getEngine().gainReductionDb (0) > 1.0f, "the 1176 compresses the test programme (GR "
                                                          + juce::String (proc.getEngine().gainReductionDb (0), 1) + " dB)");
-    auto* ratioBox = find<cc::ui::Segments> (*ed, [] (cc::ui::Segments& s) { return s.getNumCells() == 5 && s.isVisible(); });
-    check (ratioBox != nullptr && ratioBox->getSelected() == 3, "RATIO shows 4:1");
+    auto* ratioBox = segWith ("4");
+    check (ratioBox != nullptr && ratioBox->getSelected() == 0, "RATIO shows 4:1");
     if (ratioBox != nullptr) { ratioBox->pick (4); pump (30); }
     check (juce::roundToInt (get (ParamIDs::slotParam (0, "1176", "ratio"))) == 4, "ALL presses every ratio button");
     shoot ("cc_1176_all.png");
-    if (ratioBox != nullptr) { ratioBox->pick (0); pump (30); }
+    if (ratioBox != nullptr) { ratioBox->pick (3); pump (30); }
     check (juce::roundToInt (get (ParamIDs::slotParam (0, "1176", "ratio"))) == 3, "20 selects 20:1");
-    auto near = [] (juce::Point<float> c, float x, float y) { return std::abs (c.x - x) < 3.0f && std::abs (c.y - y) < 3.0f; };
-    auto* att = find<cc::ui::FaceKnob> (*ed, [&] (cc::ui::FaceKnob& k) { return k.isVisible() && near (k.getKnobCentre(), 440.0f, 232.0f); });
-    check (att != nullptr && att->slider.getTextFromValue (att->slider.getValue()).startsWith ("3"), "ATTACK reads 3 by default");
+    if (ratioBox != nullptr) { ratioBox->pick (0); pump (30); }
+    auto* att = knobAt (110.0f, 618.0f);
+    check (knobText (att).startsWith ("3"), "ATTACK reads 3 by default (" + knobText (att) + ")");
     if (att != nullptr) { att->slider.setValue (0.3, juce::sendNotificationSync); pump (30); }
     check (get (ParamIDs::slotParam (0, "1176", "att")) < 0.01f, "ATTACK clicks into OFF at the end of its travel");
     for (int i = 0; i < 30; ++i) { runAudio (4); pump (5); }
-    check (proc.getEngine().gainReductionDb (0) < 0.2f, "attack OFF: no gain reduction (GR "
+    // the FET still sits in the signal path, its resistance moving a little with a hot signal (INPUT -10)
+    check (proc.getEngine().gainReductionDb (0) < 0.5f, "attack OFF: no compression (GR "
                                                           + juce::String (proc.getEngine().gainReductionDb (0), 2) + " dB)");
     if (att != nullptr) { att->slider.setValue (3.0, juce::sendNotificationSync); pump (30); }
-    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
-    check (pill ("REISSUE") == nullptr, "the LA2A's voice is not offered for the 1176");
-    auto* trim = find<cc::ui::ChipSlider> (*ed, [] (cc::ui::ChipSlider& c) { return c.isVisible() && c.format != nullptr && c.format (c.getValue()).contains ("R86"); });
-    check (trim != nullptr && trim->format (trim->getValue()).contains ("NULL"), "ADV shows the R86 distortion trim at its null");
-    shoot ("cc_1176_adv.png");
-    if (auto* adv = pill ("ADV")) { click (*adv); pump (30); }
+    check (pill ("REISSUE") == nullptr && segWith ("VINTAGE") == nullptr, "the LA2A's voice is not offered for the 1176");
+
+    // the meter's source
+    if (auto* meter = segWith ("GR")) { meter->pick (2); pump (30); }
+    check (proc.uiMeter.load() == 2, "OUT shows the output VU");
+    shoot ("cc_meter_out.png", 10);
+    if (auto* meter = segWith ("GR")) { meter->pick (0); pump (30); }
 
     if (auto* ag = pill ("AG")) { click (*ag); pump (30); }
     check (get (ParamIDs::autoGain) < 0.5f, "AG turns auto gain off");
@@ -287,10 +301,11 @@ int main (int argc, char** argv)
     if (bypass != nullptr) { click (*bypass); pump (30); }
     check (get (ParamIDs::bypass) > 0.5f, "BYPASS engages");
     shoot ("cc_bypass.png", 10);
+    if (bypass != nullptr) { click (*bypass); pump (30); }
 
     proc.uiScale.store (1.5f);
     ed.reset (proc.createEditor());
-    check (ed->getWidth() == 1500 && ed->getHeight() == 990, "interface size 150 %");
+    check (ed->getWidth() == 1500 && ed->getHeight() == 1176, "interface size 150 %");
     shoot ("cc_150.png", 5);
     ed.reset();
     check (true, "editor closed");

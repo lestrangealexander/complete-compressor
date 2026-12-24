@@ -130,6 +130,7 @@ void Engine::setParams (const EngineParams& p) noexcept
     sh.scHpfHz = p.scHpfHz >= 20.0f ? p.scHpfHz : 0.0f;
     sh.extKey = p.extKey;
     sh.linked = p.stereo == StereoMode::Link;
+    sh.calDbfs = p.calibrationDbfs;
     for (int s = 0; s < 2; ++s)
     {
         slots[s].request (p.slotModel[s], q);

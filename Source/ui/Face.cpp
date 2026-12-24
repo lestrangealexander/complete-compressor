@@ -95,11 +95,12 @@ void Segments::paint (juce::Graphics& g)
 {
     const auto outer = getLocalBounds().toFloat();
     const auto inner = outer.reduced (kBorder);
+    const float rad = style.radius;
     juce::Path clip;
-    clip.addRoundedRectangle (inner, kRadius - kBorder);
+    clip.addRoundedRectangle (inner, rad - kBorder);
 
     g.setColour (col::salmon);
-    g.fillRoundedRectangle (outer, kRadius);
+    g.fillRoundedRectangle (outer, rad);
     {
         juce::Graphics::ScopedSaveState save (g);
         g.reduceClipRegion (clip);
@@ -125,7 +126,7 @@ void Segments::paint (juce::Graphics& g)
                                        : juce::Rectangle<float> (a.getX() - kBorder, outer.getY(), kBorder, outer.getHeight()));
         first = false;
     }
-    g.drawRoundedRectangle (outer.reduced (kBorder * 0.5f), kRadius - kBorder * 0.5f, kBorder);
+    g.drawRoundedRectangle (outer.reduced (kBorder * 0.5f), rad - kBorder * 0.5f, kBorder);
 
     if (style.header.isNotEmpty())
     {
@@ -139,17 +140,18 @@ void Segments::paint (juce::Graphics& g)
         if (hidden[(size_t) i]) continue;
         const auto a = cellArea (i);
         const bool on = i == selected;
-        auto c = on ? col::salmon : col::white;
+        auto c = on ? col::salmonDk : col::white;
         if (! on && disabled[(size_t) i]) c = c.withAlpha (kDisabledAlpha);
         const auto f = font (Weight::Bold, style.textSize, style.spacing);
         if (subs.size() > i && subs[i].isNotEmpty())
         {
-            // two lines: the small one (10 px), 1 px apart, the pair centred
-            const float total = 10.0f * 1.3f + 1.0f + style.textSize * 1.3f;
+            // two lines: the small one, 1 px apart, the pair centred (CSS line boxes: 1.302 em, baseline at 0.992 em)
+            const float ss = style.subSize;
+            const float total = ss * 1.302f + 1.0f + style.textSize * 1.302f;
             const float y0 = a.getCentreY() - total * 0.5f;
-            drawText (g, subs[i], a.getCentreX(), y0 + 10.0f * 1.02f, font (Weight::Bold, 10.0f, 1.8f),
-                      on ? col::ink.withAlpha (0.7f) : col::white);
-            drawText (g, labels[i], a.getCentreX(), y0 + 10.0f * 1.3f + 1.0f + style.textSize * 1.0f, f, c);
+            drawText (g, subs[i], a.getCentreX(), y0 + ss * 0.992f, font (Weight::Bold, ss, style.subSpacing),
+                      on ? col::salmonDk.withAlpha (0.85f) : col::white);
+            drawText (g, labels[i], a.getCentreX(), y0 + ss * 1.302f + 1.0f + style.textSize * 0.992f, f, c);
         }
         else
             drawText (g, labels[i], a.getCentreX(), a.getCentreY() + style.textSize * 0.36f, f, c);
@@ -183,30 +185,45 @@ void Segments::mouseUp (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-FaceKnob::FaceKnob (const juce::String& n, Size s, bool bipolar, std::vector<Mark> marks, int stepCount)
-    : name (n), size (s), scale (std::move (marks)), steps (stepCount)
+FaceKnob::Spec FaceKnob::specOf (Kind k) noexcept
 {
-    const bool big = size == Size::Big;
-    r = big ? 46.0f : (size == Size::Mid ? 36.0f : 30.0f);
-    ringW = big ? 6.0f : 5.0f;
-    labelR = r + (big ? 24.0f : 21.0f) + (steps > 0 ? 7.0f : 0.0f);
-    top = labelR + 10.0f;
-    halfW = labelR + 24.0f;
+    switch (k)
+    {
+        case Kind::Big:   return { 88.0f, 102.0f, 8.0f, 120.0f, 12.0f, 3.0f };
+        case Kind::Large: return { 56.0f, 68.0f, 7.0f, 90.0f, 12.0f, 3.0f };
+        case Kind::Mid:   return { 44.0f, 55.0f, 6.0f, 76.0f, 11.0f, 2.8f };
+        case Kind::Mid2:  return { 34.0f, 43.0f, 6.0f, 62.0f, 11.0f, 2.6f };
+        case Kind::Small: return { 28.0f, 36.0f, 5.0f, 52.0f, 10.0f, 2.4f };
+        case Kind::Row:   return { 14.0f, 19.0f, 4.0f, 0.0f, 0.0f, 2.2f };
+    }
+    return { 28.0f, 36.0f, 5.0f, 52.0f, 10.0f, 2.4f };
+}
+
+FaceKnob::FaceKnob (const juce::String& n, Kind k, bool bipolar, std::vector<Mark> marks, int dotCount, std::vector<float> dotAt, bool left)
+    : name (n), kind (k), spec (specOf (k)), scale (std::move (marks)), dots (std::move (dotAt)), nameLeft (left)
+{
+    if (dots.empty() && dotCount > 1)
+        for (int i = 0; i < dotCount; ++i) dots.push_back ((float) i / (float) (dotCount - 1));
 
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
-    slider.setMouseDragSensitivity (240);
-    slider.getProperties().set ("bodyR", r);
-    slider.getProperties().set ("ringW", ringW);
+    slider.setMouseDragSensitivity (kind == Kind::Row ? 200 : 240);
+    slider.getProperties().set ("bodyR", spec.body);
+    slider.getProperties().set ("ringW", spec.ringW);
+    slider.getProperties().set ("trackR", spec.track);
+    slider.getProperties().set ("pointerW", spec.pointerW);
     slider.getProperties().set ("bipolar", bipolar);
     slider.setScrollWheelEnabled (true);
     slider.onValueChange = [this] { repaint(); };
+    slider.onDragStart = [this] { repaint(); };
+    slider.onDragEnd = [this] { repaint(); };
     addAndMakeVisible (slider);
+    slider.addMouseListener (this, false);
     setInterceptsMouseClicks (false, true);
 }
 
-FaceKnob::~FaceKnob() = default;
+FaceKnob::~FaceKnob() { slider.removeMouseListener (this); }
 
 void FaceKnob::setValueColour (juce::Colour c)
 {
@@ -220,46 +237,81 @@ void FaceKnob::setValueColour (juce::Colour c)
 
 void FaceKnob::placeAt (float cx, float cy)
 {
-    const bool big = size == Size::Big;
-    const float bottom = r + (big ? 34.0f : 30.0f) + 17.0f + 6.0f;
+    if (kind == Kind::Row)
+    {
+        // the knob, and its name beside it (70 px, as the mockup's label boxes)
+        const float w = 24.0f + 3.0f + 70.0f;
+        cxL = nameLeft ? w : 24.0f;
+        cyL = 24.0f;
+        setBounds (juce::roundToInt (cx - cxL), juce::roundToInt (cy - cyL), juce::roundToInt (w + 24.0f), 48);
+        return;
+    }
+    const bool big = kind == Kind::Big;
+    const float halfW = spec.labelR + 34.0f;
+    const float top = (big ? spec.labelR : spec.track + spec.ringW + 6.0f) + 12.0f;
+    const float bottom = big ? 160.0f : spec.body + 52.0f;
+    cxL = halfW;
+    cyL = top;
     setBounds (juce::roundToInt (cx - halfW), juce::roundToInt (cy - top), juce::roundToInt (2.0f * halfW), juce::roundToInt (top + bottom));
 }
 
 juce::Point<float> FaceKnob::getKnobCentre() const
 {
-    return { (float) getX() + halfW, (float) getY() + top };
+    return { (float) getX() + cxL, (float) getY() + cyL };
 }
 
 void FaceKnob::resized()
 {
-    const float ro = r + ringW * 0.5f + std::max (4.0f, r * 0.06f) + ringW;
-    slider.setBounds (juce::Rectangle<float> (2.0f * ro, 2.0f * ro).withCentre ({ halfW, top }).getSmallestIntegerContainer());
+    const float ro = spec.track + spec.ringW * 0.5f + 1.0f;
+    slider.setBounds (juce::Rectangle<float> (2.0f * ro, 2.0f * ro).withCentre ({ cxL, cyL }).getSmallestIntegerContainer());
 }
 
 void FaceKnob::paint (juce::Graphics& g)
 {
-    const bool big = size == Size::Big;
-    const float cx = halfW, cy = top;
-    const float tr = r + ringW * 0.5f + std::max (4.0f, r * 0.06f);
-    if (steps > 1)
+    const float cx = cxL, cy = cyL;
+    const auto value = slider.getTextFromValue (slider.getValue());
+    if (kind == Kind::Row)
+    {
+        // the name beside the knob (11 px bold, 1.6 px spacing; its CSS box 7 px above the centre line)
+        const bool touched = slider.isMouseOverOrDragging();
+        const auto f = font (Weight::Bold, 11.0f, touched ? 0.4f : 1.6f);
+        const auto t = touched ? value : name;
+        const float base = cy - 7.0f + 11.0f * 0.992f;
+        if (nameLeft) drawText (g, t, cx - 27.0f - 1.6f, base, f, col::ink, Anchor::End);
+        else drawText (g, t, cx + 27.0f, base, f, col::ink, Anchor::Start);
+        return;
+    }
+    const bool big = kind == Kind::Big;
+    if (! dots.empty())
     {
         g.setColour (col::ink.withAlpha (0.45f));
-        const float dr = tr + (big ? 8.0f : 7.0f);
-        for (int i = 0; i < steps; ++i)
+        const float dr = spec.track + spec.ringW + 4.0f;
+        for (float d : dots)
         {
-            const auto p = polar (cx, cy, dr, -135.0f + 270.0f * (float) i / (float) (steps - 1));
-            g.fillEllipse (p.x - 1.5f, p.y - 1.5f, 3.0f, 3.0f);
+            const auto p = polar (cx, cy, dr, -135.0f + 270.0f * d);
+            g.fillEllipse (p.x - 1.4f, p.y - 1.4f, 2.8f, 2.8f);
         }
     }
-    const auto mf = font (Weight::SemiBold, big ? 11.0f : 10.0f, 0.0f);
+    const auto mf = font (Weight::SemiBold, spec.labelSize, 0.0f);
     for (const auto& m : scale)
     {
-        const auto p = polar (cx, cy, labelR, -135.0f + 270.0f * m.pos);
-        drawText (g, m.text, p.x, p.y + 4.0f, mf, col::ink.withAlpha (0.75f));
+        float a = -135.0f + 270.0f * m.pos;
+        if (! big && std::abs (a) > 120.0f) a = std::copysign (124.0f, a);   // the ends tucked up, clear of the name
+        const auto p = polar (cx, cy, spec.labelR, a);
+        drawText (g, m.text, p.x, p.y + spec.labelSize * 0.36f, mf, col::ink.withAlpha (0.72f));
     }
-    const float ly = cy + r + (big ? 34.0f : 30.0f);
-    drawText (g, name, cx, ly, font (Weight::Bold, big ? 13.0f : 12.0f, big ? 2.6f : 2.2f), col::ink);
-    drawText (g, slider.getTextFromValue (slider.getValue()), cx, ly + 17.0f, font (Weight::SemiBold, 12.0f, 0.0f), col::ink.withAlpha (0.72f));
+    // CSS boxes: the name's top at cy + 122 (big) or under the knob, the value's 20 (big) or 15 px lower
+    if (big)
+    {
+        drawText (g, name, cx, cy + 122.0f + 14.0f * 0.992f, font (Weight::Bold, 14.0f, 2.6f), col::ink);
+        drawText (g, value, cx, cy + 142.0f + 12.0f * 0.992f, font (Weight::SemiBold, 12.0f, 0.0f), col::ink.withAlpha (0.72f));
+    }
+    else
+    {
+        const float ny = cy + spec.body + 22.0f;
+        drawText (g, name, cx, ny + 11.0f * 0.992f, font (Weight::Bold, 11.0f, 2.0f), col::ink);
+        drawText (g, value, cx, ny + 15.0f + 11.0f * 0.992f, font (Weight::SemiBold, 11.0f, 0.0f), col::ink.withAlpha (0.72f));
+    }
 }
 
 //==============================================================================
@@ -288,6 +340,8 @@ void CompVu::setLabel (const juce::String& s)
 
 void CompVu::paint (juce::Graphics& g)
 {
+    // the mockup's meter: a 230 px box, the face r = 110 at its centre, the whole scaled to the component
+    g.addTransform (juce::AffineTransform::translation (115.0f - kRadius, 115.0f - kRadius).scaled ((float) getWidth() / 230.0f));
     const float cx = kRadius, cy = kRadius;
     g.setColour (col::white);
     g.fillEllipse (0.0f, 0.0f, 2.0f * kRadius, 2.0f * kRadius);
@@ -353,73 +407,7 @@ void OutlinePill::paintButton (juce::Graphics& g, bool over, bool down)
     g.setColour (col::white.withAlpha (alpha));
     g.drawRoundedRectangle (b.reduced (border * 0.5f), (b.getHeight() - border) * 0.5f, border);
     drawText (g, getButtonText(), b.getCentreX(), b.getCentreY() + size * 0.36f, font (Weight::Bold, size, spacing),
-              (on ? col::salmon : col::white).withMultipliedAlpha (alpha));
-}
-
-//==============================================================================
-Chip::Chip (const juce::String& label, float textSize, float sp) : juce::Button (label), size (textSize), spacing (sp) {}
-
-float Chip::idealWidth() const
-{
-    return textWidth (font (Weight::Bold, size, spacing), getButtonText()) + 18.0f;
-}
-
-void Chip::paintButton (juce::Graphics& g, bool over, bool down)
-{
-    const auto b = getLocalBounds().toFloat();
-    auto body = dark ? col::ink : col::yellow;
-    if (isEnabled() && (over || down)) body = dark ? col::ink.brighter (down ? 0.25f : 0.12f) : col::yellow.interpolatedWith (col::yellowLn, down ? 0.9f : 0.5f);
-    g.setColour (body);
-    g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
-    drawText (g, getButtonText(), b.getCentreX(), b.getCentreY() + size * 0.36f, font (Weight::Bold, size, spacing),
-              (dark ? col::white : col::ink).withAlpha (isEnabled() ? 1.0f : 0.45f));
-}
-
-//==============================================================================
-ChipSlider::ChipSlider()
-{
-    setSliderStyle (juce::Slider::RotaryVerticalDrag);
-    setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    setMouseDragSensitivity (200);
-    setScrollWheelEnabled (true);
-    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
-    onValueChange = [this] { repaint(); };
-}
-
-float ChipSlider::idealWidth()
-{
-    const auto t = format != nullptr ? format (getValue()) : getTextFromValue (getValue());
-    return textWidth (font (Weight::Bold, 11.0f, 0.8f), t) + 18.0f;
-}
-
-void ChipSlider::paint (juce::Graphics& g)
-{
-    const auto b = getLocalBounds().toFloat();
-    const bool hot = isMouseOverOrDragging();
-    g.setColour (hot ? col::yellow.interpolatedWith (col::yellowLn, 0.5f) : col::yellow);
-    g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
-    const auto t = format != nullptr ? format (getValue()) : getTextFromValue (getValue());
-    drawText (g, t, b.getCentreX(), b.getCentreY() + 11.0f * 0.36f, font (Weight::Bold, 11.0f, 0.8f), col::ink);
-}
-
-//==============================================================================
-void ResetButton::paintButton (juce::Graphics& g, bool over, bool down)
-{
-    const auto b = getLocalBounds().toFloat();
-    g.setColour (over || down ? col::yellow.interpolatedWith (col::yellowLn, down ? 0.9f : 0.5f) : col::yellow);
-    g.fillEllipse (b);
-    // the mockup's arrow: an open circle with a hook, in a 14 px box at the centre
-    const float x0 = b.getCentreX() - 7.0f, y0 = b.getCentreY() - 7.0f;
-    juce::Path ring;
-    ring.addCentredArc (x0 + 7.0f, y0 + 7.0f, 4.5f, 4.5f, 0.0f, juce::degreesToRadians (-41.0f), juce::degreesToRadians (270.0f), true);
-    juce::Path hook;
-    hook.startNewSubPath (x0 + 2.2f, y0 + 1.6f);
-    hook.lineTo (x0 + 2.4f, y0 + 4.4f);
-    hook.lineTo (x0 + 5.2f, y0 + 4.1f);
-    g.setColour (col::ink);
-    const juce::PathStrokeType st (1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
-    g.strokePath (ring, st);
-    g.strokePath (hook, st);
+              (on ? col::salmonDk : col::white).withMultipliedAlpha (alpha));
 }
 
 } // namespace cc::ui

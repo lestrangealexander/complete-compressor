@@ -8,6 +8,7 @@
 #include "models/Tg.h"
 #include "models/M670.h"
 #include "models/N33609.h"
+#include "models/Clean.h"
 
 juce::String ParamIDs::slotParam (int slot, const char* model, const char* control, int channel)
 {
@@ -107,6 +108,51 @@ std::function<float (const juce::String&)> parser (float fallback, bool frequenc
 }
 
 constexpr float kHpfOff = 19.0f;   // the bottom of the SC HPF range: off
+
+/** A range swept logarithmically (times), snapped to a few significant figures. */
+juce::NormalisableRange<float> logRange (float lo, float hi)
+{
+    return { lo, hi,
+             [] (float a, float b, float n) { return a * std::pow (b / a, juce::jlimit (0.0f, 1.0f, n)); },
+             [] (float a, float b, float v) { return std::log (juce::jlimit (a, b, v) / a) / std::log (b / a); },
+             [] (float a, float b, float v)
+             {
+                 v = juce::jlimit (a, b, v);
+                 const float q = v < 1.0f ? 0.01f : (v < 10.0f ? 0.1f : (v < 100.0f ? 1.0f : 10.0f));
+                 return juce::jlimit (a, b, std::round (v / q) * q);
+             } };
+}
+
+/** CLEAN's RATIO: 1:1 to 20:1 logarithmically over most of the turn, then infinity over the last 4 %. */
+juce::NormalisableRange<float> cleanRatioRange()
+{
+    constexpr float knee = 0.96f;
+    return { 1.0f, cc::clean::kRatioInf,
+             [] (float, float, float n) { return n >= 0.98f ? cc::clean::kRatioInf : std::pow (20.0f, juce::jlimit (0.0f, knee, n) / knee); },
+             [] (float, float, float v) { return v >= 50.0f ? 1.0f : knee * std::log (juce::jlimit (1.0f, 20.0f, v)) / std::log (20.0f); },
+             [] (float, float, float v)
+             {
+                 if (v >= 50.0f) return cc::clean::kRatioInf;
+                 v = juce::jlimit (1.0f, 20.0f, v);
+                 return std::round (v * (v < 10.0f ? 10.0f : 1.0f)) / (v < 10.0f ? 10.0f : 1.0f);
+             } };
+}
+
+juce::String msText (float ms)
+{
+    if (ms >= 1000.0f) return juce::String (ms / 1000.0f, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " s";
+    if (ms >= 100.0f) return juce::String (juce::roundToInt (ms)) + " ms";
+    if (ms >= 10.0f) return juce::String (ms, std::abs (ms - std::round (ms)) < 0.05f ? 0 : 1) + " ms";
+    return juce::String (ms, ms < 1.0f ? 2 : 1).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " ms";
+}
+
+/** A time typed in ms, or in s with an "s". */
+float parseMs (const juce::String& t, float fallback)
+{
+    const float v = cc::parseTypedValue (t, false, {}).value_or (fallback);
+    const auto low = t.toLowerCase().trim();
+    return low.endsWith ("s") && ! low.endsWith ("ms") ? v * 1000.0f : v;
+}
 } // namespace
 
 juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor::createLayout()
@@ -115,9 +161,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
     AudioProcessorValueTreeState::ParameterLayout layout;
 
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::modelA, 1 }, "Slot A Model",
-                                                        StringArray { "1176", "LA2A", "LA3A", "670", "TG", "33609" }, 1));
+                                                        StringArray { "1176", "LA2A", "LA3A", "670", "TG", "33609", "CLEAN" }, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::modelB, 1 }, "Slot B Model",
-                                                        StringArray { "OFF", "1176", "LA2A", "LA3A", "670", "TG", "33609" }, 0));
+                                                        StringArray { "OFF", "1176", "LA2A", "LA3A", "670", "TG", "33609", "CLEAN" }, 0));
 
     // the LA2A's controls, in each slot; PEAK REDUCTION, GAIN and MODE once more for channel 2 (DUAL, M/S)
     for (int s = 0; s < 2; ++s)
@@ -376,6 +422,58 @@ juce::AudioProcessorValueTreeState::ParameterLayout CompleteCompressorProcessor:
                     .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (0, cc::n33609::kGainSteps - 1, (int) std::lround (cc::parseTypedValue (t, false, {}).value_or (0.0f) / 2.0f)); })));
             layout.add (std::make_unique<AudioParameterBool> (id ("comp"), prefixN + "Compress In" + suffix, d[cc::n33609::CompIn] > 0.5f));
         }
+
+        // CLEAN: every control per channel
+        for (int c = 0; c < 2; ++c)
+        {
+            const auto prefixC = String (s == 0 ? "A " : "B ") + "Clean ";
+            const auto suffix = c == 0 ? String() : String (" Ch 2");
+            auto id = [&] (const char* control) { return ParameterID { ParamIDs::slotParam (s, "clean", control, c), 1 }; };
+            const auto d = cc::clean::defaults();
+            layout.add (std::make_unique<AudioParameterFloat> (
+                id ("in"), prefixC + "Input" + suffix, NormalisableRange<float> { -12.0f, 12.0f, 0.1f }, d[cc::clean::Input],
+                AudioParameterFloatAttributes().withStringFromValueFunction (dbText).withValueFromStringFunction (parser (0.0f))));
+            layout.add (std::make_unique<AudioParameterFloat> (
+                id ("thr"), prefixC + "Threshold" + suffix, NormalisableRange<float> { -60.0f, 0.0f, 0.1f }, d[cc::clean::Threshold],
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int) { return (v < -0.05f ? String::fromUTF8 ("\xe2\x88\x92") + String (-v, 1) : String ("0.0")) + " dBFS"; })
+                    .withValueFromStringFunction ([] (const String& t) { const float v = cc::parseTypedValue (t, false, {}).value_or (-18.0f); return juce::jlimit (-60.0f, 0.0f, v > 0.0f ? -v : v); })));
+            layout.add (std::make_unique<AudioParameterFloat> (
+                id ("ratio"), prefixC + "Ratio" + suffix, cleanRatioRange(), d[cc::clean::Ratio],
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int)
+                    {
+                        if (v >= 50.0f) return String::fromUTF8 ("\xe2\x88\x9e:1");
+                        return String (v, v < 10.0f && std::abs (v - std::round (v)) > 0.05f ? 1 : 0) + ":1";
+                    })
+                    .withValueFromStringFunction ([] (const String& t)
+                    {
+                        if (t.containsIgnoreCase ("inf") || t.contains (String::fromUTF8 ("\xe2\x88\x9e")) || t.containsIgnoreCase ("lim")) return cc::clean::kRatioInf;
+                        const float v = cc::parseTypedValue (t, false, {}).value_or (4.0f);
+                        return v > 20.0f ? cc::clean::kRatioInf : juce::jlimit (1.0f, 20.0f, v);
+                    })));
+            layout.add (std::make_unique<AudioParameterFloat> (
+                id ("att"), prefixC + "Attack" + suffix, logRange (0.1f, 100.0f), d[cc::clean::Attack],
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int) { return msText (v); })
+                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (0.1f, 100.0f, parseMs (t, 10.0f)); })));
+            layout.add (std::make_unique<AudioParameterFloat> (
+                id ("rel"), prefixC + "Release" + suffix, logRange (10.0f, 2000.0f), d[cc::clean::Release],
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int) { return msText (v); })
+                    .withValueFromStringFunction ([] (const String& t) { return juce::jlimit (10.0f, 2000.0f, parseMs (t, 200.0f)); })));
+            layout.add (std::make_unique<AudioParameterFloat> (
+                id ("knee"), prefixC + "Knee" + suffix, NormalisableRange<float> { 0.0f, 12.0f, 0.1f }, d[cc::clean::Knee],
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int) { return v < 0.05f ? String ("HARD") : String (v, std::abs (v - std::round (v)) < 0.05f ? 0 : 1) + " dB"; })
+                    .withValueFromStringFunction ([] (const String& t) { return t.containsIgnoreCase ("hard") ? 0.0f : juce::jlimit (0.0f, 12.0f, cc::parseTypedValue (t, false, {}).value_or (6.0f)); })));
+            layout.add (std::make_unique<AudioParameterFloat> (
+                id ("look"), prefixC + "Lookahead" + suffix, NormalisableRange<float> { 0.0f, cc::clean::kMaxLookaheadMs, 0.01f }, d[cc::clean::Lookahead],
+                AudioParameterFloatAttributes()
+                    .withStringFromValueFunction ([] (float v, int) { return v < 0.005f ? String ("OFF") : String (v, 2) + " ms"; })
+                    .withValueFromStringFunction ([] (const String& t) { return t.containsIgnoreCase ("off") ? 0.0f : juce::jlimit (0.0f, cc::clean::kMaxLookaheadMs, parseMs (t, 0.0f)); })));
+            layout.add (std::make_unique<AudioParameterChoice> (id ("det"), prefixC + "Detector" + suffix, StringArray { "Peak", "RMS" }, 0));
+        }
         layout.add (std::make_unique<AudioParameterFloat> (
             ParameterID { ParamIDs::slotParam (s, "670", "dc"), 1 }, String (s == 0 ? "A " : "B ") + "670 DC Threshold",
             NormalisableRange<float> { 0.0f, 10.0f, 0.01f }, cc::m670::kFactoryDc,
@@ -487,6 +585,9 @@ CompleteCompressorProcessor::CompleteCompressorProcessor()
         for (int c = 0; c < 2; ++c)
             for (int i = 0; i < 9; ++i)
                 raw.n33609[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "33609", ParamIDs::n33609Controls[i], c));
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < cc::clean::NumParams; ++i)
+                raw.clean[s][c][i] = apvts.getRawParameterValue (ParamIDs::slotParam (s, "clean", ParamIDs::cleanControls[i], c));
     }
     bypassParam = apvts.getParameter (ParamIDs::bypass);
     setLatencySamples (cc::Engine::latencySamples());
@@ -596,6 +697,12 @@ cc::EngineParams CompleteCompressorProcessor::readParams() const
             // the controls' order matches the model's indices
             for (int i = 0; i < 9; ++i) v[(size_t) i] = raw.n33609[s][src][i]->load();
         }
+        auto& sc = p.slotParams[s][(int) cc::ModelId::Clean];
+        for (int c = 0; c < 2; ++c)
+        {
+            const int src = linked ? 0 : c;
+            for (int i = 0; i < cc::clean::NumParams; ++i) sc.ch[c][(size_t) i] = raw.clean[s][src][i]->load();
+        }
     }
     p.quality = (int) std::lround (raw.quality->load());
     p.renderQuality = (int) std::lround (raw.renderQuality->load());
@@ -633,6 +740,7 @@ void CompleteCompressorProcessor::copyChannelOneToTwo()
         for (auto* id : ParamIDs::tgChannelControls) copy (s, "tg", id);
         for (auto* id : ParamIDs::m670ChannelControls) copy (s, "670", id);
         for (auto* id : ParamIDs::n33609Controls) copy (s, "33609", id);
+        for (auto* id : ParamIDs::cleanControls) copy (s, "clean", id);
     }
 }
 

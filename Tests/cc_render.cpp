@@ -3,7 +3,7 @@
 //   cc_render in.wav out.wav [key=value ...]      process a file
 //   cc_render --cpu [key=value ...]                time 20 s of stereo noise at 48 kHz (or rate=...)
 //
-// keys: a=la2a|1176|la3a|670|tg|33609|off  la3a: pr gain mode range (0 = 30 dB, 1 = 50 dB) hf3 (0..100)
+// keys: a=la2a|1176|la3a|670|tg|33609|clean|off  la3a: pr gain mode range (0 = 30 dB, 1 = 50 dB) hf3 (0..100)
 //         b=off|la2a|1176  pr gain mode voice hf (slot A's LA2A)  bpr bgain bmode (slot B's)
 //       1176: in76 out76 (dial dB)  att76 (0 = off, 1..7)  rel76 (1..7)  ratio76 (0..4: 4, 8, 12, 20, all)
 //             trim76 (R86, 0..1)  qbias76 (rest loss dB); b-prefixed for slot B
@@ -11,6 +11,7 @@
 //           thdtg (0/1)  hightg (0 LOW, 1 HIGH)
 //       670: in670 (1..21)  thr670 (0..10)  tc670 (1..6)  dc670 (0..10)
 //       33609: lthr (1..23)  lrec (1..6)  lfast  lim  cthr (1..16)  ratio (1..5)  crec (1..6)  gain (0..10)  comp
+//       clean: cin (dB)  cthrd (dBFS)  cratio  catt (ms)  crel (ms)  cknee (dB)  clook (ms)  cdet (0 PEAK, 1 RMS)
 //       quality=0|1|2  render=0|1  mix out ag delta bypass stereo=0|1|2  schpf  extkey  cal  block
 //       aghold=<dB>  (start auto gain locked at this residual)   gainsched=<sec>:<key>=<value> (change mid-file)
 #include "../Source/engine/Engine.h"
@@ -20,6 +21,7 @@
 #include "../Source/models/Tg.h"
 #include "../Source/models/M670.h"
 #include "../Source/models/N33609.h"
+#include "../Source/models/Clean.h"
 #include "WavIO.h"
 
 #include <atomic>
@@ -61,6 +63,7 @@ ModelId modelOf (const std::string& s)
     if (s == "670") return ModelId::M670;
     if (s == "tg") return ModelId::TG;
     if (s == "33609") return ModelId::N33609;
+    if (s == "clean") return ModelId::Clean;
     return ModelId::Off;
 }
 
@@ -162,6 +165,11 @@ EngineParams paramsFrom (const std::map<std::string, std::string>& kv)
             vn = n33609::defaults();
             const char* keys[n33609::NumParams] = { "lthr", "lrec", "lfast", "lim", "cthr", "ratio", "crec", "gain", "comp" };
             for (int k = 0; k < n33609::NumParams; ++k) vn[(size_t) k] = get (keys[k], vn[(size_t) k]);
+            auto& vc = p.slotParams[s][(int) ModelId::Clean].ch[c];
+            vc = clean::defaults();
+            // "cthr" is the 33609's compressor threshold too: CLEAN reads "cthrd" (dBFS)
+            const char* ckeys[clean::NumParams] = { "cin", "cthrd", "cratio", "catt", "crel", "cknee", "clook", "cdet" };
+            for (int k = 0; k < clean::NumParams; ++k) vc[(size_t) k] = get (ckeys[k], vc[(size_t) k]);
         }
     }
     p.quality = (int) num (kv, "quality", 1);
@@ -251,6 +259,16 @@ int main (int argc, char** argv)
                 for (auto& sp : p.slotParams[0][(int) ModelId::N33609].ch) { sp[n33609::LimIn] = 1.0f - sp[n33609::LimIn]; sp[n33609::CompRecovery] = 7.0f - sp[n33609::CompRecovery]; sp[n33609::CompGain] = 10.0f; }
                 run (60);
                 p.slotModel[1] = ModelId::N33609; p.scHpfHz = 90.0f; run (60);
+                p.scHpfHz = 0.0f;
+                p.slotModel[0] = ModelId::Clean; run (60);
+                for (auto& sp : p.slotParams[0][(int) ModelId::Clean].ch)
+                {
+                    sp[clean::Detector] = 1.0f - sp[clean::Detector]; sp[clean::Lookahead] = 0.8f - sp[clean::Lookahead];
+                    sp[clean::Attack] = sp[clean::Attack] < 1.0f ? 30.0f : 0.1f; sp[clean::Release] = sp[clean::Release] < 100.0f ? 1500.0f : 20.0f;
+                    sp[clean::Ratio] = sp[clean::Ratio] < 50.0f ? clean::kRatioInf : 2.0f; sp[clean::Threshold] = -40.0f;
+                }
+                run (60);
+                p.slotModel[1] = ModelId::Clean; p.scHpfHz = 90.0f; run (60);
                 p.scHpfHz = 0.0f;
                 p.slotModel[0] = ModelId::LA2A; p.slotModel[1] = ModelId::Off; run (60);
                 p.stereo = StereoMode::MidSide; run (60);

@@ -6,6 +6,7 @@
 #include "../models/Tg.h"
 #include "../models/M670.h"
 #include "../models/N33609.h"
+#include "../models/Clean.h"
 #include "OsFilters.h"
 
 namespace cc
@@ -18,6 +19,7 @@ Slot::Slot()
     models[(int) ModelId::TG] = std::make_unique<Tg>();
     models[(int) ModelId::M670] = std::make_unique<M670>();
     models[(int) ModelId::N33609] = std::make_unique<N33609>();
+    models[(int) ModelId::Clean] = std::make_unique<Clean>();
     for (int m = 0; m < kNumModels; ++m) params[m] = {};
     params[(int) ModelId::LA2A] = StereoParams::both (la2a::defaults());
     params[(int) ModelId::M1176] = StereoParams::both (m1176::defaults());
@@ -25,6 +27,7 @@ Slot::Slot()
     params[(int) ModelId::TG] = StereoParams::both (tg::defaults());
     params[(int) ModelId::M670] = StereoParams::both (m670::defaults());
     params[(int) ModelId::N33609] = StereoParams::both (n33609::defaults());
+    params[(int) ModelId::Clean] = StereoParams::both (clean::defaults());
 }
 
 Slot::~Slot() = default;

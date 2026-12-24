@@ -8,6 +8,7 @@
 //             la3a: pr gain mode range hf
 //             tg: in out att rel mode thd high
 //             670: in thr tc dc      33609: lthr lrec lfast lim cthr ratio crec gain comp
+//             clean: in thr ratio att rel knee look det
 //             any:  schpf mix out
 #include "../Source/engine/Engine.h"
 #include "../Source/models/La2a.h"
@@ -16,6 +17,7 @@
 #include "../Source/models/Tg.h"
 #include "../Source/models/M670.h"
 #include "../Source/models/N33609.h"
+#include "../Source/models/Clean.h"
 
 #include <cmath>
 #include <cstdio>
@@ -34,6 +36,17 @@ Range rangeOf (const std::string& m, const std::string& k)
     if (k == "schpf") return { 0.0, 500.0 };
     if (k == "mix") return { 0.0, 100.0 };
     if (k == "out") return { -24.0, 24.0 };
+    if (m == "clean")
+    {
+        if (k == "in") return { -12.0, 12.0 };
+        if (k == "thr") return { -60.0, 0.0 };
+        if (k == "ratio") return { 1.0, clean::kRatioInf };
+        if (k == "att") return { 0.1, 100.0 };
+        if (k == "rel") return { 10.0, 2000.0 };
+        if (k == "knee") return { 0.0, 12.0 };
+        if (k == "look") return { 0.0, clean::kMaxLookaheadMs };
+        return { 0.0, 1.0 };
+    }
     if (m == "670")
     {
         if (k == "in") return { 1.0, 21.0 };
@@ -83,6 +96,14 @@ void apply (EngineParams& p, const std::string& m, const std::string& k, double 
             const int idx = k == "in" ? m670::Input : k == "thr" ? m670::Threshold : k == "tc" ? m670::TimeConst : m670::DcThreshold;
             ch[(size_t) idx] = (float) (k == "in" || k == "tc" ? std::round (v) : v);
         }
+        return;
+    }
+    if (m == "clean")
+    {
+        const char* keys[clean::NumParams] = { "in", "thr", "ratio", "att", "rel", "knee", "look", "det" };
+        for (auto& ch : p.slotParams[0][(int) ModelId::Clean].ch)
+            for (int i = 0; i < clean::NumParams; ++i)
+                if (k == keys[i]) ch[(size_t) i] = (float) (k == "det" ? std::round (v) : v);
         return;
     }
     if (m == "33609")
@@ -151,7 +172,7 @@ int main (int argc, char** argv)
 
     EngineParams p;
     p.slotModel[0] = model == "la2a" ? ModelId::LA2A : model == "la3a" ? ModelId::LA3A : model == "tg" ? ModelId::TG
-                   : model == "670" ? ModelId::M670 : model == "33609" ? ModelId::N33609 : ModelId::M1176;
+                   : model == "670" ? ModelId::M670 : model == "33609" ? ModelId::N33609 : model == "clean" ? ModelId::Clean : ModelId::M1176;
     p.slotModel[1] = ModelId::Off;
     p.slotParams[0][(int) ModelId::LA2A] = StereoParams::both (la2a::defaults());
     p.slotParams[0][(int) ModelId::M1176] = StereoParams::both (m1176::defaults());
@@ -159,6 +180,7 @@ int main (int argc, char** argv)
     p.slotParams[0][(int) ModelId::TG] = StereoParams::both (tg::defaults());
     p.slotParams[0][(int) ModelId::M670] = StereoParams::both (m670::defaults());
     p.slotParams[0][(int) ModelId::N33609] = StereoParams::both (n33609::defaults());
+    p.slotParams[0][(int) ModelId::Clean] = StereoParams::both (clean::defaults());
     if (model == "33609") for (auto& ch : p.slotParams[0][(int) ModelId::N33609].ch) ch[n33609::LimIn] = 1.0f;   // both sections working
     p.autoGain = ag;
     p.quality = p.renderQuality = quality;

@@ -1,4 +1,4 @@
-// Complete Compressor — editor (the faceplate in the approved mockup)
+// Complete Compressor — editor (faceplate v2, the approved mockup)
 #pragma once
 
 #include "PluginProcessor.h"
@@ -13,7 +13,7 @@ public:
     void paint (juce::Graphics&) override {}
     void resized() override {}
 
-    static constexpr int kWidth = 1000, kHeight = 660;
+    static constexpr int kWidth = 1000, kHeight = 784;
 
     /** Saves the current settings as a preset file (what SAVE does once a file is chosen). */
     bool savePresetTo (const juce::File& file);
