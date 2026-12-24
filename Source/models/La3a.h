@@ -122,6 +122,8 @@ private:
         double inHyst = 0.0, outHyst = 0.0, inHystLp = 0.0, outHystLp = 0.0;
         Biquad lightLp;
         AdaaCurve::State amp, drv;
+        double zHist[4] = {};   // the lamp drive's last four samples: it is read in half-sample steps
+        double zFa = 0.0;       // the curve's integral at zHist[1]
         void reset();
     };
 
@@ -142,7 +144,11 @@ private:
     int ctrlEvery = 4, factor = 2, quality = 1, maxBlock = 1024, capBlock = 0, firDelay = 16;
     struct FirDesign { double rate = 0.0; int delay = 0; std::vector<float> out, xs; };
     FirDesign firCache[4];
-    double lightAcc[2] = {};
+    // the cell runs every sample (its attack and release switch with the light's ripple: stepped at the control
+    // rate, that switching folded the ripple's harmonics down to a few tens of Hz); the divider takes its
+    // conductance averaged over each control step
+    double condAcc[2][2] = {};
+    Cell cellRun[2];
 
     double prTarget[2] = {}, gainTarget[2] = {}, hfTarget = 0.0;
     double prGain[2] = {}, smoothK = 0.001;

@@ -87,3 +87,12 @@ leave it near −28 dBm in; at −20 in both reach about +5.7 out; COMPRESS then
   panel's light ripples fully at 100 Hz and the cell follows part of it. Slowing the light to meet the figure
   with a single tone (about 15 ms of persistence) makes the attack 10 ms, against UREI's 1.5 ms, so the
   attack was kept; programme fills the ripple in. To revisit with the LA2A's cell (same part).
+
+## Aliasing across the band (v1.3.3)
+A sweep of tones from 1 to 19.5 kHz found sidebands tens of Hz from low tones (-67 dB at ECO, -79 STD, -86 HQ, PR
+100 into LIMIT): the cell's attack and release switch with the lamp's ripple, and stepped at the control rate
+(12 / 24 / 48 kHz) that switching folded the ripple's harmonics down (e.g. 2 x 1849 Hz x 13 against 48 kHz: 74 Hz).
+The cell now runs every sample, blends attack and release over 2 % of its level (a hard switch makes harmonics
+that fold back at the model's rate too), and the divider takes its conductance averaged over each control step;
+the lamp driver's power is read with ADAA over two half-sample steps. Now ECO -92, STD -105, HQ -146; gain
+reduction on programme within 0.14 dB of before; CPU unchanged.

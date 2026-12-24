@@ -158,6 +158,18 @@ void N33609::prepare (double r, int f, int q, int block)
             interpW[j - 1][k] = w;
         }
     }
+    for (int j = 1; j <= subSteps; ++j)
+        for (int m = 1; m < kFine; ++m)
+        {
+            const double x = -3.0 + ((double) (j - 1) + (double) m / kFine) / subSteps;
+            for (int k = 0; k < 6; ++k)
+            {
+                double w = 1.0;
+                for (int q = 0; q < 6; ++q)
+                    if (q != k) w *= (x - (q - 5)) / (double) (k - q);
+                interpWF[(j - 1) * kFine + m - 1][k] = w;
+            }
+        }
     ctlLp = Biquad::lowPass (8000.0, rate * subSteps, 0.7071);
     drvLp = Biquad::lowPass (10000.0, rate * subSteps, 0.7071);
     if (! curvesBuilt)
@@ -553,7 +565,29 @@ void N33609::process (float* const* io, const float* const* key, int numCh, int 
             };
             const double dx = limSig - s.limPrev;
             double driveL = 0.0;
-            if (limIn[c])
+            if (limIn[c] && std::max (std::abs (limSig), std::abs (s.limPrev)) > 0.98 * pkL)
+            {
+                // conducting (or about to): the detector switches hard near the peak, where a straight line
+                // between sub-steps misplaces the moment it crosses the threshold; read it over kFine pieces
+                // of the quintic instead (those errors, repeating with the signal against the sub-step rate,
+                // folded into a low-frequency wobble of the gain)
+                const double* fw = interpWF[(j - 1) * kFine];
+                double a = s.limPrev, sum = 0.0;
+                for (int m = 1; m <= kFine; ++m)
+                {
+                    double b = limSig;
+                    if (m < kFine)
+                    {
+                        b = 0.0;
+                        for (int k = 0; k < 6; ++k) b += fw[(m - 1) * 6 + k] * s.limHist[k];
+                    }
+                    const double d = b - a;
+                    sum += std::abs (d) > 1.0e-7 * pkL ? (drvInt (b) - drvInt (a)) / d : drv (0.5 * (a + b));
+                    a = b;
+                }
+                driveL = sum / kFine;
+            }
+            else if (limIn[c])
                 driveL = std::abs (dx) > 1.0e-7 * pkL ? (drvInt (limSig) - drvInt (s.limPrev)) / dx : drv (0.5 * (limSig + s.limPrev));
             s.limPrev = limSig;
             driveL = lp (driveL, limDrvZ[c]);

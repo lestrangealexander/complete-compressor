@@ -143,6 +143,8 @@ private:
         int fadeLeft = 0, fadeLen = 0;        // the fade, in samples at the amplifier's rate
         Biquad lightLp;   // the panel and cell can't follow audio-rate flicker: keeps it out of the control rate
         AdaaCurve::State amp, drv;
+        double zHist[4] = {};   // the panel drive's last four samples: it is read in half-sample steps
+        double zFa = 0.0;       // the curve's integral at zHist[1]
         float scState = 0.0f;
         void reset();
     };
@@ -163,7 +165,11 @@ private:
     struct FirDesign { double rate = 0.0; int delay = 0; std::vector<float> taps[2]; };
     FirDesign firCache[4];
     int capBlock = 0;                // the buffers' size: the largest block at any quality
-    double lightAcc[2] = {};         // the light summed over a control step: the cell sees its average
+    // the cell runs every sample (its attack and release switch with the light's ripple: stepped at the control
+    // rate, that switching folded the ripple's harmonics down to a few tens of Hz); the divider takes its
+    // conductance averaged over each control step
+    double condAcc[2][2] = {};
+    Cell cellRun[2];
     int ampStages = 2;      // the amplifier's own extra oversampling: 0, 2 (4x) or 3 (8x) half-band stages
 
     // controls (targets and smoothed values)

@@ -201,6 +201,10 @@ private:
     // the bridge through a 2nd-order 8 kHz low-pass at the sub-step rate (TR1 and the law network into the bridge)
     int subSteps = 3;
     double interpW[8][6] = {};
+    // the limiter's detector over a sub-step in kFine pieces while it conducts (the signal near its threshold):
+    // the points inside each sub-step, on the same quintic
+    static constexpr int kFine = 4;
+    double interpWF[8 * kFine][6] = {};
     Biquad::Coeffs ctlLp, drvLp;
     double ctlZ[2][2] = {}, vBridge[2] = {};
     double limDrvZ[2][2] = {}, compDrvZ[2][2] = {};   // the detectors' DC amplifiers' bandwidth (C24 and friends)

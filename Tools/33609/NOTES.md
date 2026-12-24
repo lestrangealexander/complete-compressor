@@ -71,3 +71,13 @@ Why -14 and not lower (1 kHz tone, 2 s, output re threshold and GR ripple, A1 / 
 On programme (mean / 95th percentile GR): limiter alone at -14: 20.0 / 25.2 dB; compressor -20 6:1 alone
 18.5 / 22.8, with the limiter at -14 20.0 / 25.2, and with GAIN +10 28.9 / 35.0. The larger control voltage
 drives the bridge, so the two don't add: the limiter takes over where it asks for more.
+
+## Aliasing across the band (v1.3.3)
+A sweep of tones from 1 to 19.5 kHz (the checks now hold 16 per rate, read after settling) found the limiter at
+-84 dB at STD and -83 at ECO on some tones (14.2 kHz, 6-20 dB of limiting), where the 5 / 10 / 15 kHz checks read
+-110: sidebands a few hundred Hz from the tone. The detector's threshold switches hard (G = 2000), and near a peak,
+where the signal is flat, a straight line between sub-steps misplaces the moment it crosses; the error repeats
+with the tone against the sub-step rate (e.g. 14215 Hz x 54 against 768 kHz: 390 Hz). More sub-steps fixed it
+(6 at STD: -101) at about +20 % CPU; instead, while the detector conducts (the signal over 98 % of the threshold),
+each sub-step is read in four pieces of the same quintic. Now ECO -102, STD -113, HQ -139 across the sweep; Neve's
+figures unchanged (limit level +8.09 dBu, ratios as before); CPU unchanged within the measurement's noise.

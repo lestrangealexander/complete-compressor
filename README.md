@@ -6,18 +6,30 @@ TG12413 Zener Limiter), 33609 (Neve, the original "metal knob" unit) and CLEAN. 
 its real circuit stage by stage, is oversampled with linear-phase filters at a constant latency, and is
 tuned to measurements and published figures of the hardware.
 
-**Status: v1.3.2, test build.** All six units and CLEAN are built, on the new faceplate (below). The LA2A is
+**Status: v1.3.3, test build.** All six units and CLEAN are built, on the new faceplate (below). The LA2A is
 fitted to recordings of a real Teletronix LA-2A (the SignalTrain data set, below); its vintage voice is the
 default and the reissue voice is on the faceplate. The 1176 is derived from UREI's Rev D schematic, checked
 stage by stage against a circuit simulation and tuned to published measurements of a vintage Blackface. The
 670 and the 33609 are calibrated to Fairchild's and Neve's own published curves and specifications (below).
 
-**Known in v1.3.2:** the aliasing figures below were measured with tones at 5, 10 and 15 kHz. A sweep of 30
-tones from 1 to 19.5 kHz finds worse cases at other frequencies: the LA2A (sidebands about 24 Hz from a 1 kHz
-tone: its opto drive is updated at a lower rate without filtering) to -75 dB at ECO and STD and -90 at HQ; the
-LA3A to -67 / -79 / -86; the 33609 to -83 at ECO and -100 at HQ (its limiter's peak detector, -84 at STD on some
-tones); the 1176 to -81 at ECO; the 670 to -98 at STD. The TG and CLEAN meet every bar across the sweep. v1.3.3
-fixes them and checks against the sweep.
+**Aliasing (v1.3.3).** The checks now hold 32 tones, 16 per rate log-spaced from 1 to 19.5 kHz at 44.1 and
+48 kHz, each 3 s and read over its last second (the slow units settle first); until v1.3.2 they used 5, 10 and
+15 kHz read from 0.5 s, which missed worse cases between and above them. The bars (ECO −85, STD −100, HQ −120 dB)
+hold for tones up to 18 kHz; above that music has little energy, and those tones are measured and reported. What
+the sweep found, and what changed:
+- The LA2A's and the LA3A's opto cell switches between its attack and release with the light's ripple. Stepped at
+  the control rate (12 to 48 kHz), that switching folded the ripple's harmonics down to a few tens of Hz (−75 dB
+  at STD, sidebands 24 Hz from a 1 kHz tone). The cell now runs every sample, blends attack and release over 2 %
+  of its level instead of switching, and the divider takes its conductance averaged over each control step; the
+  panel's (and the lamp's) drive is read over two half-sample steps. The LA2A tracks the SignalTrain recordings of
+  a real LA-2A a little better than before (0.951 dB rms against 0.961). No more CPU.
+- The 33609's limiter detector switches hard near the peaks, where a straight line between sub-steps misplaced
+  the moment it crossed its threshold (−84 dB at STD on some tones, at ordinary settings). While it conducts it
+  is now read over four pieces of each sub-step. Neve's figures are unchanged; no measurable CPU.
+- Left as they are, by the owner's choice (their bars hold to 15 kHz): the 1176 at ECO (−75 dB on a hot 16 kHz
+  tone at 44.1 kHz; running ECO like STD fixes it for about 25 % more CPU at ECO) and at HQ (−117), and the 670 at
+  STD (−98 on some tones above 15 kHz). In both the main circuit's very high harmonics fold back; only a higher
+  internal rate (about twice the CPU) fixes them.
 
 Since v1.2 the 1176 and the LA2A reach heavy compression as the hardware does: with the 1176's INPUT fully
 up, 4:1 starts compressing (1 dB) at −32 dBu, UREI's figure (it was −10); the LA2A's PEAK REDUCTION fully

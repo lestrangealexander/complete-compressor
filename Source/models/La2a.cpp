@@ -70,6 +70,7 @@ void La2a::Chan::reset()
     fadeLeft = fadeLen = 0;
     lightLp.reset();
     amp = {}; drv = {};
+    zHist[0] = zHist[1] = zHist[2] = zHist[3] = 0.0;
     scState = 0.0f;
 }
 
@@ -198,7 +199,7 @@ void La2a::rebuildFilters (bool full)
     }
     if (full) capBlock = std::max (capBlock, maxBlock);
     hfBuilt = -1.0;
-    const double dt = ctrlEvery / rate;
+    const double dt = 1.0 / rate;   // the cell's step: every sample
     aEl = 1.0 - std::exp (-1.0 / (rate * tune.elTau));
     for (auto& c : ch) c.lightLp.set (Biquad::lowPass (1000.0, rate, 0.7071));
     aAtt = 1.0 - std::exp (-dt / tune.tauAttack);
@@ -224,8 +225,9 @@ void La2a::updateNominal() noexcept
 
 void La2a::reset()
 {
-    for (auto& c : ch) c.reset();
+    for (auto& c : ch) { c.reset(); c.zFa = curvesBuilt ? drvPower.integral (0.0) : 0.0; }
     for (auto& c : cell) c.reset();
+    for (auto& c : cellRun) c.reset();
     for (int c = 0; c < 2; ++c)
     {
         Cell dark;
@@ -236,7 +238,7 @@ void La2a::reset()
         grDb[c] = 0.0f;
     }
     ctrlCount = ctrlEvery;
-    lightAcc[0] = lightAcc[1] = 0.0;
+    condAcc[0][0] = condAcc[0][1] = condAcc[1][0] = condAcc[1][1] = 0.0;
     for (int c = 0; c < 2; ++c)
     {
         prGain[c] = prTarget[c];
@@ -271,7 +273,7 @@ void La2a::setParams (const StereoParams& sp, const SharedParams& s)
             tubes[v].reprime (c.tube);
             c.fadeLeft = c.fadeLen = len;
         }
-        const double dt = ctrlEvery / rate;
+        const double dt = 1.0 / rate;
         aAtt = 1.0 - std::exp (-dt / tune.tauAttack);
         aFast = 1.0 - std::exp (-dt / tune.tauFast);
         aCharge = 1.0 - std::exp (-dt / tune.tauCharge);
@@ -316,8 +318,15 @@ void La2a::dividerGains (const Cell& c, double limitAmount, double& out, double&
 
 void La2a::updateCell (Cell& c, double light) noexcept
 {
+    constexpr double kSwitchW = 0.02;   // (the fit to the SignalTrain recordings is unchanged: 0.951 dB rms either way)
     const double target = tune.kCell * std::pow (std::max (light, 0.0) / kLightRef, tune.q);
-    c.gFast += (target - c.gFast) * (target > c.gFast ? aAtt : aFast);
+    {
+        // attack or release by the sign of the difference, blended over a few per cent of the level rather than
+        // switched (stepped every sample on the light's ripple, a hard switch makes harmonics that fold back)
+        const double d = target - c.gFast, wdt = kSwitchW * (target + c.gFast) + 1.0e-12;
+        const double u = d / wdt, sgm = 0.5 + 0.5 * u / std::sqrt (1.0 + u * u);
+        c.gFast += d * (aFast + (aAtt - aFast) * sgm);
+    }
     const double mem = tune.memShare * c.gFast;
     if (mem > c.gMem)
         c.gMem += (mem - c.gMem) * aCharge;
@@ -326,7 +335,8 @@ void La2a::updateCell (Cell& c, double light) noexcept
         // the slow part releases more slowly the more the cell has been lit (the T4's memory)
         const double fill = std::min (1.0, c.gMem * 20000.0);
         const double tau = tune.tauSlow * (1.0 + tune.history * fill);
-        c.gMem += (mem - c.gMem) * (1.0 - std::exp (-slowPerStep / tau));
+        const double x = slowPerStep / tau;   // (a step is one sample: x is tiny, 1 - e^-x to double precision)
+        c.gMem += (mem - c.gMem) * (x * (1.0 - 0.5 * x * (1.0 - x / 3.0)));
     }
 }
 
@@ -357,23 +367,23 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
     const bool useHp = ch[0].scHp.isActive() || ch[1].scHp.isActive(), useKey = extKey && key != nullptr;
     const bool link = linked && numCh == 2;
     const double limitStep = (double) ctrlEvery / (rate * 0.02);
+    double lightNow[2] = {};
 
     for (int i = 0; i < n; ++i)
     {
         if (--ctrlCount <= 0)
         {
             ctrlCount = ctrlEvery;
-            // the cell sees the light averaged over the step (not a single sample of it), so the light's
-            // ripple can't alias into the gain
+            // the divider takes the cell's conductance averaged over the step (not a single sample of it), so
+            // its ripple can't alias into the gain
             const double inv = 1.0 / (double) ctrlEvery;
-            if (link)
+            for (int c = 0; c < numCh; ++c)
             {
-                updateCell (cell[0], std::max (lightAcc[0], lightAcc[1]) * inv);
-                cell[1] = cell[0];
+                cell[c].gFast = condAcc[c][0] * inv;
+                cell[c].gMem = condAcc[c][1] * inv;
+                condAcc[c][0] = condAcc[c][1] = 0.0;
             }
-            else
-                for (int c = 0; c < numCh; ++c) updateCell (cell[c], lightAcc[c] * inv);
-            lightAcc[0] = lightAcc[1] = 0.0;
+            if (link) cell[1] = cell[0];
             for (int c = 0; c < numCh; ++c)
             {
                 limitAmt[c] += std::clamp (limitTarget[c] - limitAmt[c], -limitStep, limitStep);
@@ -424,9 +434,19 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
             sc *= useKey ? nominalTap : gTap[c];
             sc = s.hf.process ((float) (sc * prGain[c]));
             const double z = sc * invDrv;
-            const double pw = drvPower.process ((float) z, s.drv);   // (6AQ5 output / its limit)^2
+            // (6AQ5 output / its limit)^2, read with ADAA over two half-sample steps (the midpoint from a cubic
+            // through four samples), a sample behind: over one step the squared limit's harmonics near the
+            // model's rate folded down to a few hundred Hz, which the panel and cell follow
+            s.zHist[0] = s.zHist[1]; s.zHist[1] = s.zHist[2]; s.zHist[2] = s.zHist[3]; s.zHist[3] = z;
+            const double za = s.zHist[1], zb = s.zHist[2];
+            const double zm = 0.5625 * (za + zb) - 0.0625 * (s.zHist[0] + s.zHist[3]);
+            const double Fa = s.zFa, Fm = drvPower.integral (zm), Fb = drvPower.integral (zb);
+            s.zFa = Fb;
+            const double d1 = zm - za, d2 = zb - zm;
+            const double pw = 0.5 * ((std::abs (d1) > 1.0e-6 ? (Fm - Fa) / d1 : drvPower.value (0.5 * (za + zm)))
+                                   + (std::abs (d2) > 1.0e-6 ? (Fb - Fm) / d2 : drvPower.value (0.5 * (zm + zb))));
             s.light += aEl * (drvV * drvV * pw - s.light);
-            lightAcc[c] += std::max (0.0, s.lightLp.processD (s.light));
+            lightNow[c] = std::max (0.0, s.lightLp.processD (s.light));
 
             // GAIN pot into the 12AX7 / 12BH7 amplifier: the amplifier itself runs below, a block at a time
             const double w = vo * ampGain[c] * invClip;
@@ -455,6 +475,20 @@ void La2a::process (float* const* io, const float* const* key, int numCh, int n)
             s.sagI += sagA * (s.sagI1 - s.sagI);
             (c == 0 ? opSupply : opSupply2)[(size_t) i] = (float) (1.0 - sagPerAmp * s.sagI);
         }
+        // the cell, every sample (linked: one cell lit by the brighter panel)
+        if (link)
+        {
+            updateCell (cellRun[0], std::max (lightNow[0], lightNow[1]));
+            condAcc[0][0] += cellRun[0].gFast;
+            condAcc[0][1] += cellRun[0].gMem;
+        }
+        else
+            for (int c = 0; c < numCh; ++c)
+            {
+                updateCell (cellRun[c], lightNow[c]);
+                condAcc[c][0] += cellRun[c].gFast;
+                condAcc[c][1] += cellRun[c].gMem;
+            }
     }
 
     // the amplifier with overall feedback: nearly linear, a little second harmonic, a soft limit near

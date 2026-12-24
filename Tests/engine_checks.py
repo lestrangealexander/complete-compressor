@@ -91,17 +91,47 @@ def null():
     return ok
 
 
+def alias_tones(fs):
+    """The alias checks' tones: 16 per rate, log-spaced from 1 to 19.5 kHz, the two rates' sets interleaved, each
+    held 3 s and read over its last second, once the slow units have settled (v1.3.3; until then 5, 10 and
+    15 kHz read from 0.5 s, which missed worse cases between and above them)."""
+    k = np.arange(16) + (0.5 if fs == 44100 else 0.0)
+    return [int(v) | 1 for v in 1000.0 * 19.5 ** (k / 15.5)]
+
+
+# The bars hold for tones up to 18 kHz (the owner's choice, v1.3.3: above that music has little energy); tones above
+# are measured and reported. The owner also chose to keep the 1176's ECO as cheap as it is and to leave the 1176 at HQ
+# and the 670 at STD as they are: for those the bars hold to 15 kHz (above: -75 dB at ECO and -117 at HQ for the 1176 on
+# a hot 16 kHz tone at 44.1 kHz; -98 for the 670 on some tones above 15 kHz)
+ALIAS_TOP = 18000.0
+ALIAS_TOP_FOR = {('1176', 0): 15000.0, ('1176', 2): 15000.0, ('670', 1): 15000.0}
+_ALIAS_CTX = {'model': None, 'above': -999.0}
+
+
+def _alias_take(worst, v, f0, q):
+    if f0 <= ALIAS_TOP_FOR.get((_ALIAS_CTX['model'], q), ALIAS_TOP):
+        return max(worst, v)
+    _ALIAS_CTX['above'] = max(_ALIAS_CTX['above'], v)
+    return worst
+
+
+def _alias_note(q):
+    top = ALIAS_TOP_FOR.get((_ALIAS_CTX['model'], q), ALIAS_TOP)
+    a, _ALIAS_CTX['above'] = _ALIAS_CTX['above'], -999.0
+    return f'; tones to {top / 1000:g} kHz (above: {a:.1f})' if a > -999.0 else f'; tones to {top / 1000:g} kHz'
+
+
 def _alias_worst(fs, q, settings):
     worst = -999.0
-    for f0 in (4999, 9973, 14983):
+    for f0 in alias_tones(fs):
         for st in settings:
             pr, gain, lvl = st[:3]
             mode = st[3] if len(st) > 3 else 0
-            n = fs * 2
+            n = fs * 3
             t = np.arange(n) / fs
             x = vu_amp(lvl) * np.sin(2 * np.pi * f0 * t)
             y, _ = render(np.stack([x, x], 1), fs, pr=pr2a(pr), gain=gain, ag=0, quality=q, mode=mode)
-            seg = y[fs // 2:fs // 2 + fs, 0]   # 1 s, steady
+            seg = y[2 * fs:3 * fs, 0]   # 1 s, settled
             w = np.kaiser(len(seg), 30.0)   # sidelobes far below the bar
             S = np.abs(np.fft.rfft(seg * w))
             f = np.fft.rfftfreq(len(seg), 1 / fs)
@@ -111,11 +141,12 @@ def _alias_worst(fs, q, settings):
                 harm |= np.abs(f - k * f0) < 20
             harm |= f < 25
             harm |= f > 20000
-            worst = max(worst, 20 * np.log10(S[~harm].max() + 1e-20))
+            worst = _alias_take(worst, 20 * np.log10(S[~harm].max() + 1e-20), f0, q)
     return worst
 
 
 def alias():
+    _ALIAS_CTX['model'], _ALIAS_CTX['above'] = 'la2a', -999.0
     print('alias: worst non-harmonic component re the tone (fastest timing, 10-20 dB of reduction, hot input,')
     print('  COMPRESS and LIMIT,')
     print('  GAIN up to 100). The most extreme case, GAIN 100 with PR 60 and +10 VU in (the amplifier asked for')
@@ -128,12 +159,12 @@ def alias():
         for q in (0, 1, 2):
             settings = normal + (((100, 100, 14),) if q >= 1 else ())
             worst = _alias_worst(fs, q, settings)
-            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', worst < bars[q], f'worst alias {worst:.1f} dB (bar {bars[q]:.0f})')
+            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', worst < bars[q], f'worst alias {worst:.1f} dB (bar {bars[q]:.0f}){_alias_note(q)}')
     for fs in (44100, 48000):
         for q in (0, 1, 2):
             extreme = ((60, 100, 10), (100, 100, 14)) if q == 0 else ((60, 100, 10),)
             worst = _alias_worst(fs, q, extreme)
-            print(f'  INFO  {fs} Hz {["ECO", "STD", "HQ"][q]}, GAIN 100 square-wave clipping: worst alias {worst:.1f} dB')
+            print(f'  INFO  {fs} Hz {["ECO", "STD", "HQ"][q]}, GAIN 100 square-wave clipping: worst alias {worst:.1f} dB{_alias_note(q)}')
     return ok
 
 
@@ -297,13 +328,13 @@ def null76():
 
 def _alias76(fs, q, settings):
     worst = -999.0
-    for f0 in (4999, 9973, 14983):
+    for f0 in alias_tones(fs):
         for (inp, outp, ratio, lvl) in settings:
-            n = fs * 2
+            n = fs * 3
             t = np.arange(n) / fs
             x = vu_amp(lvl) * np.sin(2 * np.pi * f0 * t)
             y, _ = render(np.stack([x, x], 1), fs, in76=inp + D76, out76=outp, ratio76=ratio, att76=7, rel76=7, ag=0, quality=q, **M76)
-            seg = y[fs // 2:fs // 2 + fs, 0]
+            seg = y[2 * fs:3 * fs, 0]
             w = np.kaiser(len(seg), 30.0)
             S = np.abs(np.fft.rfft(seg * w))
             f = np.fft.rfftfreq(len(seg), 1 / fs)
@@ -313,11 +344,12 @@ def _alias76(fs, q, settings):
                 harm |= np.abs(f - k * f0) < 20
             harm |= f < 25
             harm |= f > 20000
-            worst = max(worst, 20 * np.log10(S[~harm].max() + 1e-20))
+            worst = _alias_take(worst, 20 * np.log10(S[~harm].max() + 1e-20), f0, q)
     return worst
 
 
 def alias76():
+    _ALIAS_CTX['model'], _ALIAS_CTX['above'] = '1176', -999.0
     print('alias (1176): worst non-harmonic component re the tone; fastest attack and release, 7-20 dB of reduction,')
     print('  4:1, 20:1 and all buttons, and the line amplifier driven to +18 dBu. Its hard clipping (+29 dBu asked of')
     print('  a +26.5 dBu amplifier) is listed for information')
@@ -327,11 +359,11 @@ def alias76():
     for fs in (44100, 48000):
         for q in (0, 1, 2):
             worst = _alias76(fs, q, normal)
-            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', worst < bars[q], f'worst alias {worst:.1f} dB (bar {bars[q]:.0f})')
+            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', worst < bars[q], f'worst alias {worst:.1f} dB (bar {bars[q]:.0f}){_alias_note(q)}')
     for fs in (44100, 48000):
         for q in (0, 1, 2):
             worst = _alias76(fs, q, ((0, 0, 0, 14),))
-            print(f'  INFO  {fs} Hz {["ECO", "STD", "HQ"][q]}, line amplifier clipped hard: worst alias {worst:.1f} dB')
+            print(f'  INFO  {fs} Hz {["ECO", "STD", "HQ"][q]}, line amplifier clipped hard: worst alias {worst:.1f} dB{_alias_note(q)}')
     return ok
 
 
@@ -573,6 +605,7 @@ def thd3a():
 
 
 def alias3a():
+    _ALIAS_CTX['model'], _ALIAS_CTX['above'] = 'la3a', -999.0
     print('alias (LA3A): worst non-harmonic component re the tone; 10-20 dB of reduction, COMPRESS and LIMIT, the 50 dB')
     print('  range, the amplifier pushed toward its rail; GAIN 100 into the rail listed for information')
     ok = True
@@ -580,10 +613,10 @@ def alias3a():
 
     def worst_of(fs, q, settings):
         worst = -999.0
-        for f0 in (4999, 9973, 14983):
+        for f0 in alias_tones(fs):
             for pr, gain, lvl, mode in settings:
-                y, _ = render(_tone(fs, f0, lvl, 2.0), fs, pr=pr, gain=gain, ag=0, quality=q, mode=mode, **L3)
-                seg = y[fs // 2:fs // 2 + fs, 0]
+                y, _ = render(_tone(fs, f0, lvl, 3.0), fs, pr=pr, gain=gain, ag=0, quality=q, mode=mode, **L3)
+                seg = y[2 * fs:3 * fs, 0]
                 w = np.kaiser(len(seg), 30.0)
                 S = np.abs(np.fft.rfft(seg * w)); f = np.fft.rfftfreq(len(seg), 1 / fs)
                 S /= S.max()
@@ -591,17 +624,17 @@ def alias3a():
                 for k in range(1, 60):
                     harm |= np.abs(f - k * f0) < 20
                 harm |= (f < 25) | (f > 20000)
-                worst = max(worst, 20 * np.log10(S[~harm].max() + 1e-20))
+                worst = _alias_take(worst, 20 * np.log10(S[~harm].max() + 1e-20), f0, q)
         return worst
 
     normal = ((100, 40, 6, 0), (60, 55, 10, 0), (100, 70, 14, 1), (80, 65, 12, 0))   # outputs up to about +20 VU (+24 dBm)
     for fs in (44100, 48000):
         for q in (0, 1, 2):
             w = worst_of(fs, q, normal)
-            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', w < bars[q], f'worst alias {w:.1f} dB (bar {bars[q]:.0f})')
+            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', w < bars[q], f'worst alias {w:.1f} dB (bar {bars[q]:.0f}){_alias_note(q)}')
     for q in (0, 1, 2):
         w = worst_of(48000, q, ((40, 100, 14, 0),))
-        print(f'  INFO  48000 Hz {["ECO", "STD", "HQ"][q]}, GAIN 100 into the rail: worst alias {w:.1f} dB')
+        print(f'  INFO  48000 Hz {["ECO", "STD", "HQ"][q]}, GAIN 100 into the rail: worst alias {w:.1f} dB{_alias_note(q)}')
     return ok
 
 
@@ -801,6 +834,7 @@ tgRelease = [[60, 125, 250, 375, 425, 545, 700, 850, 1000, 1200, 1600, 2000, 225
 
 
 def aliastg():
+    _ALIAS_CTX['model'], _ALIAS_CTX['above'] = 'tg', -999.0
     print('alias (TG): worst non-harmonic component re the tone; 5-15 dB of limiting or compression, outputs under the')
     print('  line amplifier\'s swing; THD mode driven hard listed for information')
     ok = True
@@ -808,10 +842,10 @@ def aliastg():
 
     def worst_of(fs, q, settings):
         worst = -999.0
-        for f0 in (4999, 9973, 14983):
+        for f0 in alias_tones(fs):
             for intg, lvl, mode, thd, outtg in settings:
-                y, _ = render(_tone(fs, f0, lvl, 2.0), fs, intg=intg, modetg=mode, thdtg=thd, outtg=outtg, ag=0, quality=q, **TG)
-                seg = y[fs // 2:fs // 2 + fs, 0]
+                y, _ = render(_tone(fs, f0, lvl, 3.0), fs, intg=intg, modetg=mode, thdtg=thd, outtg=outtg, ag=0, quality=q, **TG)
+                seg = y[2 * fs:3 * fs, 0]
                 w = np.kaiser(len(seg), 30.0)
                 S = np.abs(np.fft.rfft(seg * w)); f = np.fft.rfftfreq(len(seg), 1 / fs)
                 S /= S.max()
@@ -819,17 +853,17 @@ def aliastg():
                 for k in range(1, 60):
                     harm |= np.abs(f - k * f0) < 20
                 harm |= (f < 25) | (f > 20000)
-                worst = max(worst, 20 * np.log10(S[~harm].max() + 1e-20))
+                worst = _alias_take(worst, 20 * np.log10(S[~harm].max() + 1e-20), f0, q)
         return worst
 
     normal = ((21, 0, 2, 0, 0), (17, 4, 2, 0, 6), (21, 4, 0, 0, 0), (19, 6, 1, 0, 0))
     for fs in (44100, 48000):
         for q in (0, 1, 2):
             w = worst_of(fs, q, normal)
-            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', w < bars[q], f'worst alias {w:.1f} dB (bar {bars[q]:.0f})')
+            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', w < bars[q], f'worst alias {w:.1f} dB (bar {bars[q]:.0f}){_alias_note(q)}')
     for q in (0, 1, 2):
         w = worst_of(48000, q, ((21, -4, 2, 1, -10),))
-        print(f'  INFO  48000 Hz {["ECO", "STD", "HQ"][q]}, THD mode at 2 %: worst alias {w:.1f} dB')
+        print(f'  INFO  48000 Hz {["ECO", "STD", "HQ"][q]}, THD mode at 2 %: worst alias {w:.1f} dB{_alias_note(q)}')
     return ok
 
 
@@ -937,15 +971,16 @@ def _fr_of(model, quiet, bands, bar):
 
 
 def _alias_of(model, settings, label):
+    _ALIAS_CTX['model'], _ALIAS_CTX['above'] = str(model.get('a')), -999.0
     ok = True
     bars = {0: -85.0, 1: -100.0, 2: -120.0}
     for fs in (44100, 48000):
         for q in (0, 1, 2):
             worst = -999.0
-            for f0 in (4999, 9973, 14983):
+            for f0 in alias_tones(fs):
                 for lvl, kw in settings:
-                    y, _ = render(_tone(fs, f0, lvl, 2.0), fs, ag=0, quality=q, **kw, **model)
-                    seg = y[fs // 2:fs // 2 + fs, 0]
+                    y, _ = render(_tone(fs, f0, lvl, 3.0), fs, ag=0, quality=q, **kw, **model)
+                    seg = y[2 * fs:3 * fs, 0]
                     w = np.kaiser(len(seg), 30.0)
                     S = np.abs(np.fft.rfft(seg * w)); f = np.fft.rfftfreq(len(seg), 1 / fs)
                     S /= S.max()
@@ -953,8 +988,8 @@ def _alias_of(model, settings, label):
                     for k in range(1, 60):
                         harm |= np.abs(f - k * f0) < 20
                     harm |= (f < 25) | (f > 20000)
-                    worst = max(worst, 20 * np.log10(S[~harm].max() + 1e-20))
-            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', worst < bars[q], f'worst alias {worst:.1f} dB (bar {bars[q]:.0f}) {label}')
+                    worst = _alias_take(worst, 20 * np.log10(S[~harm].max() + 1e-20), f0, q)
+            ok &= check(f'{fs} Hz {["ECO", "STD", "HQ"][q]}', worst < bars[q], f'worst alias {worst:.1f} dB (bar {bars[q]:.0f}){_alias_note(q)} {label}')
     return ok
 
 
